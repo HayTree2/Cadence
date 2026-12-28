@@ -4,16 +4,11 @@
  let {close}:{close:()=>void}=$props();
  let picker:HTMLInputElement,problem=$state('');
  async function pick(){const file=picker.files?.[0];picker.value='';if(!file)return;problem='';try{await uploadImage(file)}catch(e){problem=e instanceof Error?e.message:String(e)}}
- type Key='darken'|'blur'|'sideOpacity'|'sideBlur'|'barOpacity'|'strength'|'snowAmount';
+ type Key='darken'|'blur'|'sideOpacity'|'sideBlur'|'barOpacity'|'strength';
 </script>
 {#snippet slider(key:Key,title:string,help:string,min:number,max:number,unit:string,off=false)}
  <label class={['setrow',{off}]}><span><strong>{title}</strong><small>{help}</small></span>
   <span class="control"><input type="range" aria-label={title} {min} {max} disabled={off} value={look[key]} style:--fill={`${(look[key]-min)/(max-min)*100}%`} oninput={e=>{look[key]=e.currentTarget.valueAsNumber;saveLook()}}/><output>{look[key]}{unit}</output></span>
- </label>
-{/snippet}
-{#snippet toggle(key:'snow'|'barSnow',title:string,help:string)}
- <label class="setrow"><span><strong>{title}</strong><small>{help}</small></span>
-  <input type="checkbox" class="switch" aria-label={title} checked={look[key]} onchange={e=>{look[key]=e.currentTarget.checked;saveLook()}}/>
  </label>
 {/snippet}
 <section class="appearance" aria-label="Appearance">
@@ -45,9 +40,6 @@
    <select aria-label="Moving background" value={look.effect} onchange={e=>{look.effect=e.currentTarget.value as typeof look.effect;saveLook()}}>{#each effects as name}<option>{name}</option>{/each}</select>
   </label>
   {@render slider('strength','Strength','How many particles move and how visible they are.',0,100,'%',look.effect==='None')}
-  {@render toggle('snow','Snow','A separate layer of slow snowfall.')}
-  {@render slider('snowAmount','Amount','Snowfall density.',0,100,'%',!look.snow&&!look.barSnow)}
-  {@render toggle('barSnow','Snow on player bar','A few flakes drift inside the playback bar.')}
  </div>
  <button class="pill reset" onclick={resetLook}>Reset to default</button>
 </section>

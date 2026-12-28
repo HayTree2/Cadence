@@ -264,9 +264,7 @@
 <!-- Only Windows gets the clear title bar. Linux keeps its system one, and a phone needs none. -->
 {#if desktop&&/Windows/i.test(navigator.userAgent)}<Titlebar/><Updater/>{/if}
 {#if picture}<div class="backdrop" aria-hidden="true"><div style:background-image={`url("${picture}")`} style:filter={look.blur?`blur(${look.blur}px)`:'none'} style:inset={`-${look.blur*2}px`}></div><i style:opacity={Math.max(look.darken,look.scheme==='light'?65:0)/100}></i></div>{/if}
-{#if look.effect!=='None'&&look.strength}<Particles kind={look.effect} amount={look.strength} area="page"/>{/if}
-{#if look.snow&&look.snowAmount}<Particles kind="Snow" amount={look.snowAmount} area="page"/>{/if}
-{#if look.barSnow&&look.snowAmount}<Particles kind="Snow" amount={look.snowAmount} area="bar"/>{/if}
+{#if look.effect!=='None'&&look.strength}<Particles kind={look.effect} amount={look.strength}/>{/if}
 {#if appearance}<Appearance close={()=>appearance=false}/>{/if}
 {#if navOpen}<button aria-label="Close sidebar" class="veil" onclick={()=>navOpen=false}></button>{/if}
 <aside class={{visible:navOpen}}>
