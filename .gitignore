@@ -1,0 +1,17 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.log
+qa/*.png
+.env*
+
+# signing keys, build output and scratch files
+*.jks
+*.keystore
+keystore.properties
+apk-pack/
+*.apk
+*.aab
+*.zip
+/test.jpg

@@ -1,0 +1,17 @@
+{
+ "$schema": "https://schema.tauri.app/config/2",
+ "app": {
+  "windows": [
+   {
+    "label": "main",
+    "title": "Cadence",
+    "width": 1300,
+    "height": 866,
+    "minWidth": 760,
+    "minHeight": 590,
+    "useHttpsScheme": true,
+    "decorations": true
+   }
+  ]
+ }
+}

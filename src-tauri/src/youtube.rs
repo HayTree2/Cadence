@@ -1,0 +1,642 @@
+//! Keyless YouTube search, playlist listing and stream resolution through yt-dlp.
+//! On desktop and Linux the standalone yt-dlp build is downloaded once and run per
+//! request; on Android the bundled Python build from youtubedl-android is called
+//! through `ytdl.rs`. Nothing here needs a YouTube API key.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+#[cfg(not(target_os = "android"))]
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+#[cfg(not(target_os = "android"))]
+use std::{
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+};
+use tauri::{AppHandle, Manager};
+
+#[cfg(not(target_os = "android"))]
+const RELEASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
+#[cfg(not(target_os = "android"))]
+static INSTALL: Mutex<()> = Mutex::new(());
+#[cfg(not(target_os = "android"))]
+static UPDATED: AtomicBool = AtomicBool::new(false);
+// Stream URLs are tied to this machine's IP and expire after a few hours. They are
+// cached in memory and on disk (valid until their `expire=` timestamp) so replays and
+// prefetched tracks never run yt-dlp again. `fresh` bypasses both when a player
+// rejects a URL. FLIGHTS serialises concurrent lookups of the same stream.
+static STREAMS: OnceLock<Mutex<HashMap<String, Stream>>> = OnceLock::new();
+static VIDEOS: OnceLock<Mutex<HashMap<String, Stream>>> = OnceLock::new();
+static FLIGHTS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
+static DISK: Mutex<()> = Mutex::new(());
+
+#[derive(Serialize)]
+pub struct Video {
+    id: String,
+    title: String,
+    artist: String,
+    duration: u64,
+}
+#[derive(Serialize)]
+pub struct Found {
+    title: Option<String>,
+    videos: Vec<Video>,
+}
+
+/// A direct media stream resolved with yt-dlp. Audio is played in a plain <audio>
+/// element (and video in a muted <video>), so YouTube's player, and with it every
+/// ad, is never involved.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Stream {
+    url: String,
+    title: String,
+    artist: String,
+    duration: u64,
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// googlevideo URLs carry their own unix expiry (`&expire=...`). No expiry, no caching.
+fn expires_at(url: &str) -> Option<u64> {
+    url.split_once('?')
+        .map(|(_, q)| q)
+        .unwrap_or("")
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("expire="))
+        .and_then(|v| v.parse::<u64>().ok())
+}
+
+fn still_valid(stream: &Stream) -> bool {
+    expires_at(&stream.url).is_some_and(|e| e > now_secs() + 120)
+}
+
+fn flight(key: &str) -> Arc<Mutex<()>> {
+    FLIGHTS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap()
+        .entry(key.to_string())
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
+
+fn disk_lookup(file: &Path, key: &str) -> Option<Stream> {
+    let _guard = DISK.lock().ok()?;
+    let map: HashMap<String, Stream> = fs::read_to_string(file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())?;
+    map.get(key).cloned()
+}
+
+fn disk_store(file: &Path, key: &str, stream: &Stream) {
+    let Ok(_guard) = DISK.lock() else { return };
+    let mut map: HashMap<String, Stream> = fs::read_to_string(file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    map.retain(|_, s| still_valid(s));
+    map.insert(key.to_string(), stream.clone());
+    let Ok(json) = serde_json::to_vec(&map) else { return };
+    let tmp = file.with_extension("json.tmp");
+    if fs::write(&tmp, json).is_ok() {
+        let _ = fs::rename(&tmp, file);
+    }
+}
+
+/// One lookup path for audio and video: memory cache -> disk cache -> yt-dlp, with
+/// concurrent requests for the same stream sharing a single yt-dlp run.
+fn resolve_stream(
+    app: &AppHandle,
+    kind: &str,
+    id: &str,
+    args: &[&str],
+    mem: &'static OnceLock<Mutex<HashMap<String, Stream>>>,
+    fresh: bool,
+    started: Instant,
+) -> Result<Stream, String> {
+    let key = format!("{kind}:{id}");
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let file = dir.join("streams.json");
+    let cache = mem.get_or_init(|| Mutex::new(HashMap::new()));
+    let hit = |from: &str, s: Stream| {
+        eprintln!(
+            "[yt] {key} from {from} ({:.0} ms)",
+            started.elapsed().as_millis()
+        );
+        s
+    };
+    if !fresh {
+        if let Some(s) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+            if still_valid(&s) {
+                return Ok(hit("memory", s));
+            }
+        }
+    }
+    let gate = flight(&key);
+    let _waiting = gate.lock().map_err(|e| e.to_string())?;
+    if !fresh {
+        // Whoever held the gate before us may have just resolved this stream.
+        if let Some(s) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+            if still_valid(&s) {
+                return Ok(hit("memory", s));
+            }
+        }
+        if let Some(s) = disk_lookup(&file, &key) {
+            if still_valid(&s) {
+                cache
+                    .lock()
+                    .map_err(|e| e.to_string())?
+                    .insert(key.clone(), s.clone());
+                return Ok(hit("disk", s));
+            }
+        }
+    }
+    let stream = resolve(&dir, id, args)?;
+    cache
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(key.clone(), stream.clone());
+    if still_valid(&stream) {
+        disk_store(&file, &key, &stream);
+    }
+    eprintln!(
+        "[yt] {key} resolved by yt-dlp ({:.0} ms)",
+        started.elapsed().as_millis()
+    );
+    Ok(stream)
+}
+
+fn valid_id(id: &str) -> bool {
+    id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+#[cfg(not(target_os = "android"))]
+fn command(program: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no console window
+    c
+}
+
+#[cfg(not(target_os = "android"))]
+fn output(c: &mut Command) -> Result<Vec<u8>, String> {
+    let out = c.output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(out.stdout);
+    }
+    let text = String::from_utf8_lossy(&out.stderr);
+    Err(text.lines().last().unwrap_or("Command failed").to_string())
+}
+
+/// The standalone yt-dlp build for this platform, as named in its release assets.
+#[cfg(not(target_os = "android"))]
+fn asset() -> &'static str {
+    if cfg!(windows) {
+        "yt-dlp.exe"
+    } else if cfg!(target_os = "macos") {
+        "yt-dlp_macos"
+    } else if cfg!(all(target_arch = "aarch64", unix)) {
+        "yt-dlp_linux_aarch64"
+    } else if cfg!(all(target_arch = "arm", unix)) {
+        "yt-dlp_linux_armv7l"
+    } else {
+        "yt-dlp_linux"
+    }
+}
+
+/// Local file name for the yt-dlp binary.
+#[cfg(not(target_os = "android"))]
+fn binary(dir: &Path) -> PathBuf {
+    dir.join(if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" })
+}
+
+/// Downloads yt-dlp once, and keeps it only if it matches the release checksum.
+#[cfg(not(target_os = "android"))]
+fn install(dir: &Path) -> Result<PathBuf, String> {
+    let _guard = INSTALL.lock().map_err(|e| e.to_string())?;
+    let exe = binary(dir);
+    if exe.exists() {
+        return Ok(exe);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let curl = {
+        let root = std::env::var_os("SystemRoot").ok_or("Windows folder not found")?;
+        PathBuf::from(root).join("System32").join("curl.exe")
+    };
+    #[cfg(not(windows))]
+    let curl = PathBuf::from("curl"); // ships with practically every desktop Linux
+    let fetch = |name: &str| {
+        let mut c = command(&curl);
+        c.args(["-sSfL", "--connect-timeout", "20", "--max-time", "300"])
+            .arg(format!("{RELEASE}{name}"));
+        c
+    };
+    let name = asset();
+    let sums = String::from_utf8(output(&mut fetch("SHA2-256SUMS"))?).map_err(|e| e.to_string())?;
+    let expected = sums
+        .lines()
+        .find_map(|l| {
+            let (hash, file) = l.split_once(' ')?;
+            (file.trim_start_matches([' ', '*']) == name).then(|| hash.to_string())
+        })
+        .ok_or("yt-dlp checksum missing")?;
+    let part = dir.join("yt-dlp.part");
+    output(fetch(name).arg("-o").arg(&part))?;
+    let bytes = std::fs::read(&part).map_err(|e| e.to_string())?;
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if actual != expected {
+        let _ = std::fs::remove_file(&part);
+        return Err("Downloaded yt-dlp failed its checksum".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&part, &exe).map_err(|e| e.to_string())?;
+    Ok(exe)
+}
+
+fn parse(json: &[u8]) -> Result<Found, String> {
+    let data: Value = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+    let videos = data["entries"]
+        .as_array()
+        .ok_or("yt-dlp returned no results")?
+        .iter()
+        .filter_map(|v| {
+            let id = v["id"].as_str().filter(|id| id.len() == 11)?;
+            let title = v["title"].as_str()?;
+            if title == "[Private video]" || title == "[Deleted video]" {
+                return None;
+            }
+            Some(Video {
+                id: id.into(),
+                title: title.into(),
+                artist: v["channel"]
+                    .as_str()
+                    .or(v["uploader"].as_str())
+                    .unwrap_or("YouTube")
+                    .into(),
+                duration: v["duration"].as_f64().unwrap_or(0.) as u64,
+            })
+        })
+        .collect();
+    Ok(Found {
+        title: data["title"].as_str().map(String::from),
+        videos,
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn attempt(exe: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+    let mut c = command(exe);
+    c.args(args)
+        .args(["--socket-timeout", "20", "--encoding", "utf-8", "--"])
+        .arg(target);
+    output(&mut c)
+}
+
+#[cfg(not(target_os = "android"))]
+fn retrying(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+    let exe = install(dir)?;
+    match attempt(&exe, args, target) {
+        Ok(out) => Ok(out),
+        // YouTube changes break old releases, so update once per session and retry.
+        Err(error) if !UPDATED.swap(true, Ordering::Relaxed) => {
+            output(command(&exe).args(["--ignore-config", "-U"])).map_err(|_| error)?;
+            attempt(&exe, args, target)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Android runs the Python build bundled in the APK, so there is no binary to install.
+#[cfg(target_os = "android")]
+fn retrying(_dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+    let mut full: Vec<&str> = args.to_vec();
+    full.extend(["--socket-timeout", "20", "--encoding", "utf-8", "--", target]);
+    crate::ytdl::run(&full)
+}
+
+fn run(dir: &Path, target: &str) -> Result<Found, String> {
+    let json = retrying(
+        dir,
+        &["--ignore-config", "--flat-playlist", "-J", "--no-warnings"],
+        target,
+    )?;
+    parse(&json)
+}
+
+// Prefer AAC/M4A audio: it decodes everywhere (including WebKitGTK), and some
+// googlevideo edge nodes reject Chrome's open-ended range request for WebM/Opus
+// while serving M4A normally, which WebView reports as an "unsupported source".
+const AUDIO: &[&str] = &[
+    "--ignore-config",
+    "-f",
+    "bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[protocol=https]/bestaudio/best",
+    "-g",
+    "--print",
+    "%(duration)s",
+    "--print",
+    "%(title)s",
+    "--print",
+    "%(channel,uploader)s",
+    "--no-warnings",
+];
+
+// Video-only MP4 stream for the synced-muted-video view (Linux, Android). A muxed
+// progressive format is no longer offered for most videos; the audio companion
+// stream is already resolved separately, so only the picture is needed here.
+const VIDEO: &[&str] = &[
+    "--ignore-config",
+    "-f",
+    "bv*[ext=mp4][protocol=https]/bv*[protocol=https]/bv*",
+    "-g",
+    "--print",
+    "%(duration)s",
+    "--print",
+    "%(title)s",
+    "--print",
+    "%(channel,uploader)s",
+    "--no-warnings",
+];
+
+/// yt-dlp prints the requested fields first (duration, title, artist) and the
+/// stream URL last, one per line.
+fn parse_stream(raw: &[u8]) -> Result<Stream, String> {
+    let text = String::from_utf8_lossy(raw);
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("https://") || l.starts_with("http://"))
+        .ok_or("yt-dlp returned no media stream")?;
+    let fields = &lines[..at];
+    let field = |s: &str| if s == "NA" { String::new() } else { s.to_string() };
+    let duration = fields
+        .first()
+        .and_then(|d| d.parse::<f64>().ok())
+        .unwrap_or(0.)
+        .round() as u64;
+    let (title, artist) = match fields.len() {
+        0 | 1 => (String::new(), String::new()),
+        2 => (field(fields[1]), String::new()),
+        n => (fields[1..n - 1].join(" "), field(fields[n - 1])),
+    };
+    Ok(Stream {
+        url: lines[at].to_string(),
+        title,
+        artist,
+        duration,
+    })
+}
+
+// yt-dlp's default client order is slow on a phone: it tries tv_samsung first (which
+// only offers HLS, filtered out below), then visionos, taking ~15 s per song on the
+// Android emulator. Asking for visionos up front resolves in ~4 s; the default order
+// stays as a fallback in `resolve` in case the client name ever stops working.
+const FAST_CLIENT: [&str; 2] = ["--extractor-args", "youtube:player_client=visionos"];
+
+fn resolve(dir: &Path, id: &str, args: &[&str]) -> Result<Stream, String> {
+    let target = format!("https://www.youtube.com/watch?v={id}");
+    let fast: Vec<&str> = FAST_CLIENT.iter().copied().chain(args.iter().copied()).collect();
+    match retrying(dir, &fast, &target).and_then(|out| parse_stream(&out)) {
+        Ok(stream) => Ok(stream),
+        Err(error) => retrying(dir, args, &target)
+            .and_then(|out| parse_stream(&out))
+            .map_err(|fallback| format!("{error} (fallback: {fallback})")),
+    }
+}
+
+#[tauri::command]
+pub async fn youtube(app: AppHandle, query: String, playlist: bool) -> Result<Found, String> {
+    let target = if playlist {
+        if !query
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err("Invalid playlist link".into());
+        }
+        format!("https://www.youtube.com/playlist?list={query}")
+    } else {
+        format!("ytsearch25:{query}")
+    };
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || run(&dir, &target))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn youtube_audio(
+    app: AppHandle,
+    id: String,
+    fresh: Option<bool>,
+) -> Result<Stream, String> {
+    if !valid_id(&id) {
+        return Err("Invalid video id".into());
+    }
+    let fresh = fresh.unwrap_or(false);
+    let started = Instant::now();
+    tauri::async_runtime::spawn_blocking(move || {
+        resolve_stream(&app, "a", &id, AUDIO, &STREAMS, fresh, started)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn youtube_video(
+    app: AppHandle,
+    id: String,
+    fresh: Option<bool>,
+) -> Result<Stream, String> {
+    if !valid_id(&id) {
+        return Err("Invalid video id".into());
+    }
+    let fresh = fresh.unwrap_or(false);
+    let started = Instant::now();
+    tauri::async_runtime::spawn_blocking(move || {
+        resolve_stream(&app, "v", &id, VIDEO, &VIDEOS, fresh, started)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---- session audio cache ---------------------------------------------------------
+// Downloaded audio lives in <cache>/audio/<id>.m4a for one run of the app: it is
+// wiped at startup, on a graceful exit and whenever the frontend reloads, and capped
+// so a long session can't fill storage. `streams.json` (the resolved URLs) outlives
+// it, so a relaunch only re-downloads the bytes, it doesn't re-run yt-dlp.
+
+const AUDIO_CACHE_MAX: usize = 40;
+
+/// Removes every cached audio file (called at process start, on exit and on reload).
+pub fn clear_audio_cache(app: &AppHandle) {
+    if let Ok(dir) = app.path().app_cache_dir() {
+        let _ = fs::remove_dir_all(dir.join("audio"));
+    }
+}
+
+/// The frontend calls this on load: a WebView reload keeps the Rust process alive on
+/// desktop, so the startup wipe alone wouldn't free the session cache in that case.
+#[tauri::command]
+pub async fn reset_audio_cache(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || clear_audio_cache(&app))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn audio_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("audio");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Content length from the stream URL's `clen=` parameter.
+fn content_length(url: &str) -> Option<u64> {
+    url.split_once('?')
+        .map(|(_, q)| q)
+        .unwrap_or("")
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("clen="))
+        .and_then(|v| v.parse().ok())
+}
+
+/// Some googlevideo edge nodes reject Chrome's open-ended `Range: bytes=0-` with 403
+/// (WebView reports that as a format error) but always serve a bounded range, so the
+/// download asks for the exact byte range `0..clen-1`.
+fn download_audio(url: &str, target: &Path) -> Result<(), String> {
+    static TLS: std::sync::Once = std::sync::Once::new();
+    TLS.call_once(|| {
+        #[allow(deprecated)] // ring is chosen over aws-lc for clean Android cross-compiles
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+    let total = content_length(url).ok_or("Stream URL has no length")?;
+    let range = format!("bytes=0-{}", total.saturating_sub(1));
+    let res = ureq::get(url)
+        .config()
+        .timeout_global(Some(Duration::from_secs(90)))
+        .build()
+        .header("Range", &range)
+        .header("Accept-Encoding", "identity")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let mut body = res.into_body();
+    let mut out = fs::File::create(target).map_err(|e| e.to_string())?;
+    std::io::copy(&mut body.as_reader(), &mut out).map_err(|e| e.to_string())?;
+    let done = out.metadata().map_err(|e| e.to_string())?.len();
+    if done != total {
+        return Err(format!("Short download: {done} of {total} bytes"));
+    }
+    Ok(())
+}
+
+/// Evicts the least recently used files beyond AUDIO_CACHE_MAX, never `keep`.
+fn prune_audio(dir: &Path, keep: &str) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut files: Vec<(SystemTime, PathBuf)> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "m4a"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    if files.len() <= AUDIO_CACHE_MAX {
+        return;
+    }
+    files.sort_by_key(|(t, _)| *t);
+    let extra = files.len() - AUDIO_CACHE_MAX;
+    for (_, path) in files.into_iter().take(extra) {
+        if path.file_stem().and_then(|s| s.to_str()) != Some(keep) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Downloads the song into the session cache unless it is already there, returning
+/// the cached file's path. One download per song at a time: a prefetch and an
+/// impatient Play tap for the same track must not write the same temp file.
+fn ensure_cached(app: &AppHandle, id: &str, started: Instant) -> Result<PathBuf, String> {
+    let gate = flight(&format!("f:{id}"));
+    let _waiting = gate.lock().map_err(|e| e.to_string())?;
+    let dir = audio_cache_dir(app)?;
+    let file = dir.join(format!("{id}.m4a"));
+    if fs::metadata(&file).map(|m| m.len()).unwrap_or(0) == 0 {
+        let part = dir.join(format!("{id}.part"));
+        let download = |fresh: bool| -> Result<(), String> {
+            let stream = resolve_stream(app, "a", id, AUDIO, &STREAMS, fresh, Instant::now())?;
+            download_audio(&stream.url, &part)
+        };
+        if let Err(first) = download(false) {
+            // The cached URL may have expired or been rejected by its edge node.
+            let _ = fs::remove_file(&part);
+            download(true).map_err(|e| format!("{first}; fresh: {e}"))?;
+        }
+        if file.exists() {
+            let _ = fs::remove_file(&file);
+        }
+        fs::rename(&part, &file).map_err(|e| e.to_string())?;
+        prune_audio(&dir, id);
+        eprintln!(
+            "[yt] a:{id} downloaded to session cache ({:.0} ms)",
+            started.elapsed().as_millis()
+        );
+    }
+    // Mark as recently used so eviction removes the oldest songs first.
+    if let Ok(f) = fs::File::options().write(true).open(&file) {
+        let _ = f.set_modified(SystemTime::now());
+    }
+    Ok(file)
+}
+
+/// Path of the song's copy in the session audio cache (downloaded on first use), for
+/// players that read the file directly (the native desktop player).
+#[tauri::command]
+pub async fn youtube_cached_file(app: AppHandle, id: String) -> Result<String, String> {
+    if !valid_id(&id) {
+        return Err("Invalid video id".into());
+    }
+    let started = Instant::now();
+    let path = tauri::async_runtime::spawn_blocking(move || ensure_cached(&app, &id, started))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Same cache, but hands the bytes to the frontend, which plays them as a blob
+/// (used on Android, where the native player is reserved for the local library).
+#[tauri::command]
+pub async fn youtube_cached_audio(
+    app: AppHandle,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    if !valid_id(&id) {
+        return Err("Invalid video id".into());
+    }
+    let started = Instant::now();
+    let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let file = ensure_cached(&app, &id, started)?;
+        fs::read(&file).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}

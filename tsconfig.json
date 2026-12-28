@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":true,"allowJs":true,"skipLibCheck":true,"isolatedModules":true,"verbatimModuleSyntax":true,"types":["svelte","vite/client","youtube"],"lib":["ES2022","DOM","DOM.Iterable"]},"include":["src/**/*.ts","src/**/*.svelte","vite.config.ts"]}
