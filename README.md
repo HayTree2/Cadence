@@ -15,7 +15,7 @@ A music player for your own files and YouTube, built with Tauri 2, Rust and Svel
 | Platform | State |
 |---|---|
 | Windows | Works. Installer with auto-update. |
-| Linux | `.deb` and AppImage in the releases. Plays local files; YouTube playback does not work yet. No auto-update. |
+| Linux | `.deb` and AppImage in the releases. No auto-update. |
 | Android 8+ | Builds as APKs. Tested on an emulator only. No auto-update. |
 
 ## Install on Windows
