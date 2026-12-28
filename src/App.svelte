@@ -28,7 +28,6 @@
  let found=$state.raw<number[]>([]),picker:HTMLInputElement,iconFor=0;
  let cropping=$state.raw<File>();
  let selecting=$state(false),chosen=$state.raw(new Set<number>());
- const computer=desktop&&!/Android/i.test(navigator.userAgent);
  const player=new Playback(notify,()=>version++);
  $effect(applyLook);
  const picture=$derived(imageURL(look.image));
@@ -331,7 +330,7 @@
      </div>
     {:else}
     <div class="filters">
-     {#if list&&computer}<button class="chip" disabled={!!scanning} onclick={()=>list&&addFiles(list.id)}><Upload size={15}/>Add files</button>{/if}
+     {#if list&&desktop}<button class="chip" disabled={!!scanning} onclick={()=>list&&addFiles(list.id)}><Upload size={15}/>Add files</button>{/if}
      <button class="chip" disabled={!count} onclick={()=>select(true)}><Trash2 size={15}/>Delete</button>
      {#if page!=='local'}<label><span>{source==='youtube'?'YouTube':source==='local'?'Local':'All sources'}</span><ChevronDown size={15}/><select aria-label="Source" bind:value={source} onchange={()=>pane.scrollTop=0}><option value="">All sources</option><option value="local">Local</option><option value="youtube">YouTube</option></select></label>{/if}
      <label class="sort"><ArrowDownWideNarrow size={17}/><span>{sort||(list?'Playlist order':page==='local'?'Album':'Recently added')}</span><ChevronDown size={15}/><select aria-label="Sort by" bind:value={sort} onchange={()=>pane.scrollTop=0}><option value="">{list?'Playlist order':page==='local'?'Album':'Recently added'}</option>{#each page==='local'?['Recently added','Title','Artist','Duration']:['Title','Artist','Album','Duration'] as s}<option>{s}</option>{/each}</select></label>

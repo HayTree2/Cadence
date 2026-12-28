@@ -77,3 +77,5 @@ main{overflow:auto;position:relative;padding:1px var(--pad) 20px;flex:1;overflow
 .focusview,.focusview.walled{bottom:0;padding-bottom:150px}footer.stage{z-index:8}
 .popup.ctx.inline{max-height:calc(100dvh - 16px);overflow:auto}
 .popup.ctx.inline .flyout{position:static;width:auto;max-height:220px;margin:4px 0 4px 16px;box-shadow:none}
+/* On a phone the list buttons drop to a second row instead of squeezing out the title. */
+@media(max-width:515px){.sectionhead{flex-wrap:wrap}.sectionhead .filters{flex-wrap:wrap}}
