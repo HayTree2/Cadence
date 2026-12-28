@@ -56,5 +56,4 @@ powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0.2.0 -Notes
 
 ## Note
 
-Cadence is not affiliated with or endorsed by YouTube. Its YouTube features use yt-dlp and
-do not follow YouTube's Terms of Service.
+Cadence is not affiliated with or endorsed by YouTube.
