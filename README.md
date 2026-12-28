@@ -15,7 +15,7 @@ A music player for your own files and YouTube, built with Tauri 2, Rust and Svel
 | Platform | State |
 |---|---|
 | Windows | Works. Installer with auto-update. |
-| Linux | Builds and plays local files. YouTube playback does not work yet. No installer yet. |
+| Linux | `.deb` and AppImage in the releases. Plays local files; YouTube playback does not work yet. No auto-update. |
 | Android 8+ | Builds as APKs. Tested on an emulator only. No auto-update. |
 
 ## Install on Windows
@@ -34,6 +34,17 @@ npm run tauri -- build --no-bundle       # build the app only
 ```
 
 For Android, see [src-tauri/android/README.md](src-tauri/android/README.md).
+
+## Linux packages
+
+On Linux, with the Tauri prerequisites installed:
+
+```sh
+npm install
+npm run tauri -- build --bundles appimage,deb
+```
+
+The packages need at least the C library version of the system they are built on or bundle, so build on the oldest system you want to support.
 
 ## Release a Windows update
 
