@@ -1,0 +1,1 @@
+{"identifier": "updates", "platforms": ["windows"], "windows": ["main"], "permissions": ["updater:default", "process:allow-restart"]}

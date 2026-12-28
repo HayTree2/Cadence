@@ -16,7 +16,9 @@
   "@lucide/svelte": "^0.545.0",
   "@tauri-apps/api": "^2",
   "@tauri-apps/plugin-dialog": "^2",
+  "@tauri-apps/plugin-process": "^2.4.0",
   "@tauri-apps/plugin-sql": "^2",
+  "@tauri-apps/plugin-updater": "^2.14.1",
   "sql.js": "^1.17.0",
   "svelte": "^5"
  },

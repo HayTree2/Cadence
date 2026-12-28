@@ -51,6 +51,13 @@ pub fn run() {
         .setup(|app| {
             // The session's downloaded audio never survives a restart.
             youtube::clear_audio_cache(app.handle());
+            // Updates come from the public releases repository, signed with the updater key.
+            #[cfg(windows)]
+            {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                app.handle().plugin(tauri_plugin_process::init())?;
+            }
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
                 adblock::install(&window);
