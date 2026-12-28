@@ -1,10 +1,10 @@
 <script lang="ts">
  import {onMount,tick} from 'svelte';
- import {House,LibraryBig,Youtube,Heart,Plus,Settings,Search,FolderPlus,ChevronLeft,ChevronRight,ChevronDown,Play,Pause,Shuffle,Music2,AudioLines,ArrowDownWideNarrow,ListMusic,ListPlus,ListStart,Trash2,X,Menu,Ellipsis,Keyboard,RefreshCcw,Pencil,Palette,Pin,PinOff,CircleCheck,Link,ListEnd,ArrowLeft,ImagePlus,ImageOff,Upload,ListChecks} from '@lucide/svelte';
+ import {ArrowUpDown,Gift,LayoutGrid,Disc3,SquarePlay,HeartPulse,Sparkles,House,LibraryBig,Youtube,Heart,Plus,Settings,Search,FolderPlus,ChevronLeft,ChevronRight,ChevronDown,Play,Pause,Shuffle,Music2,AudioLines,ArrowDownWideNarrow,ListMusic,ListPlus,ListStart,Trash2,X,Menu,Ellipsis,Keyboard,RefreshCcw,Pencil,Palette,Pin,PinOff,CircleCheck,Link,ListEnd,ArrowLeft,ImagePlus,ImageOff,Upload,ListChecks} from '@lucide/svelte';
  import {invoke} from '@tauri-apps/api/core';
  import {listen} from '@tauri-apps/api/event';
  import {open} from '@tauri-apps/plugin-dialog';
- import {db,desktop,android,query,one,init,getSetting,setting,ids,addTo,create,put,preview,removeSamples,albumOrder,art,type Track,type Filter,type Playlist} from './library';
+ import {db,desktop,android,query,one,init,getSetting,setting,ids,addTo,create,put,preview,drafted,removeSamples,albumOrder,art,type Track,type Filter,type Playlist} from './library';
  import {lookup,parseLink} from './youtube';
  import {Playback} from './playback.svelte';
  import Tracks from './Tracks.svelte';
@@ -16,10 +16,68 @@
  import Updater from './Updater.svelte';
  import {look,imageURL,loadLook,applyLook} from './look.svelte';
  import Cropper from './Cropper.svelte';
- const navigation=[{id:'home',label:'Home',icon:House},{id:'local',label:'Local Library',icon:LibraryBig},{id:'youtube',label:'YouTube Search',icon:Youtube},{id:'liked',label:'Liked Songs',icon:Heart}];
+ import Wrapped from './Wrapped.svelte';
+ import EditDetails from './EditDetails.svelte';
+ import Cards from './Cards.svelte';
+ import Equalizer from './Equalizer.svelte';
+ import {loadEqualizer} from './sound.svelte';
+ import {browse,collection,uploads,type Card,type Kind} from './browse';
+ import {SlidersHorizontal,ChevronLeft as Back} from '@lucide/svelte';
+ let equalizing=$state(false);
+ // What YouTube Search is showing: cards, and the artist, album or playlist opened from them.
+ type View={title:string,kind:'artist'|'album'|'playlist',image:string};
+ type Shown={cards:Card[],cardKind:Kind,found:number[],view?:View};
+ let ytKind=$state<Kind>('songs'),result=$state.raw<Shown>({cards:[],cardKind:'songs',found:[]}),trail=$state.raw<Shown[]>([]),visit=0;
+ function show(next:Shown){visit++;result=next;found=next.found;version++;if(pane)pane.scrollTop=0}
+ function backResult(){const last=trail[trail.length-1];if(!last)return;trail=trail.slice(0,-1);show(last)}
+ // Album releases come without pictures; they are filled in once the list is up.
+ async function covers(){
+  const token=visit,waiting=result.cards.filter(c=>!c.image);
+  const work=async()=>{for(let c=waiting.shift();c&&token===visit;c=waiting.shift()){
+   const [got]=await browse('cover',c.id).catch(()=>[]);if(!got||token!==visit)continue;
+   result={...result,cards:result.cards.map(x=>x.id===got.id?{...x,image:got.image}:x)};
+  }};
+  await Promise.all([work(),work()]);
+ }
+ async function openCard(card:Card){
+  if(busy)return;busy=true;
+  try{
+   const before={...result,found};
+   if(result.cardKind==='artists'){
+    const [songs,albums]=await Promise.all([uploads(card.id,card.title),browse('releases',card.id)]);
+    trail=[...trail,before];show({cards:albums,cardKind:'albums',found:await preview(songs),view:{title:card.title,kind:'artist',image:card.image}});void covers();
+   }else{
+    const album=result.cardKind==='albums';const songs=await collection(card.id,album?card.title:'');
+    trail=[...trail,before];show({cards:[],cardKind:'songs',found:await preview(songs),view:{title:card.title,kind:album?'album':'playlist',image:card.image}});
+   }
+  }catch(e){error(e)}finally{busy=false}
+ }
+ async function saveCollection(){
+  const view=result.view;if(!view||busy)return;busy=true;
+  try{
+   const playlist=await create(view.title),rows=await query<Track>('SELECT * FROM tracks WHERE id IN (SELECT value FROM json_each(?))',[JSON.stringify(found)]);
+   const known=new Map(rows.map(t=>[t.id,t]));
+   for(const id of found){const t=known.get(id)??drafted(id);if(t)await addTo(playlist,(await keep(t)).id)}
+   await refresh();notify(`Saved ${view.title}`);
+  }catch(e){error(e)}finally{busy=false}
+ }
+ import {prepareEdits} from './edits';
+ let editing=$state.raw<Track[]>();
+ async function editChosen(){editing=await query<Track>('SELECT * FROM tracks WHERE id IN (SELECT value FROM json_each(?))',[JSON.stringify([...chosen])])}
+ async function edited(changed:boolean){
+  const ids=editing?.map(t=>t.id)??[];editing=undefined;if(!changed)return;
+  const playing=player.current;
+  if(playing&&ids.includes(playing.id)){const now=await one<Track>('SELECT * FROM tracks WHERE id=?',[playing.id]);if(now)Object.assign(playing,{title:now.title,artist:now.artist,album:now.album,art:now.art})}
+  select(false);await refresh();notify('Details updated');
+ }
+ import {prepare,record,available} from './stats';
+ let wrapped=$state(false),stopRecording:ReturnType<typeof record>|undefined;
+ const showWrapped=available();
+ const navigation=[{id:'home',label:'Home',icon:LayoutGrid},{id:'local',label:'Local Library',icon:Disc3},{id:'youtube',label:'YouTube Search',icon:SquarePlay},{id:'liked',label:'Liked Songs',icon:HeartPulse}];
  type List=Playlist & {size:number;seconds:number};
  type Progress={found:number;unchanged:number;skipped:number};
- let lists=$state.raw<List[]>([]),folders=$state.raw<string[]>([]),ready=$state(false),version=$state(0),count=$state(0);
+ let lists=$state.raw<List[]>([]),folders=$state.raw<string[]>([]),ready=$state(false),version=$state(0),count=$state(0),total=$state(0);
+ function lasts(s:number){const m=Math.round(s/60);return m>=60?`${Math.floor(m/60)} hr ${m%60} min`:s>=60?`${m} min`:`${Math.round(s)} sec`}
  let page=$state('home'), source=$state(''),sort=$state(''),text=$state(''),search:HTMLInputElement,navOpen=$state(false);
  let history=$state(['home']),cursor=$state(0),slide=$state(0),scroll=$state(0),height=$state(700),pane:HTMLElement;
  let dialog:HTMLDialogElement,mode=$state(''),name=$state(''),adding=$state<Track>(),apiKey=$state(''),draft=$state(''),ytQuery=$state(''),busy=$state(false),scanning=$state(''),samples=$state(false);
@@ -31,11 +89,22 @@
  const player=new Playback(notify,()=>version++);
  $effect(applyLook);
  const picture=$derived(imageURL(look.image));
- const mixes=$derived(lists.filter(x=>x.cover));
+ let connectHeight=$state(0),headHeight=$state(0);
  const list=$derived(lists.find(l=>l.id===Number(page)));
- const featured=$derived(page==='home'&&!text?mixes[slide%mixes.length]:undefined);
- const subject=$derived(lists.find(l=>l.id===picked)??list);
+ // At the top a playlist has a large header; once its bar reaches the top edge, the bar takes over.
+ let barhead=$state.raw<HTMLElement>(),docked=$state(false),collage=$state.raw<string[]>([]);
+ $effect(()=>{scroll;height;page;list;docked=!!list&&!!barhead&&barhead.getBoundingClientRect().top<=pane.getBoundingClientRect().top+1});
+ // With no picture of its own, a playlist shows the covers of its first four albums.
+ $effect(()=>{
+  version;const id=list?.id,own=list?.cover;let canceled=false;
+  if(!id||own){collage=[];return}
+  query<Track>("SELECT t.source,t.art FROM tracks t JOIN entries e ON e.track=t.id WHERE e.playlist=? AND t.art!='' GROUP BY t.album ORDER BY min(e.position) LIMIT 4",[id]).then(found=>{if(!canceled)collage=found.map(art)}).catch(error);
+  return ()=>{canceled=true};
+ });
+  const subject=$derived(lists.find(l=>l.id===picked)??list);
  const sorted=$derived([...lists].sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id))));
+ // Up to three featured playlists, filled from the left.
+ const shown=$derived(Array.from({length:Math.min(3,sorted.length)},(_,i)=>sorted[(slide+i)%sorted.length]));
  const heading=$derived(list?.name||({home:'All Tracks',liked:'Liked Songs',queue:'Play Queue',local:'Local Library',youtube:'YouTube Search'}[page]??'All Tracks'));
  const filter:Filter=$derived({page,text,source,sort,found});
  function notify(msg:string){toast=msg;clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast='',4800)}
@@ -47,16 +116,16 @@
  onMount(()=>{
   const progress=desktop?listen<Progress>('scan-progress',e=>{scanning=`Scanning · ${e.payload.found}`;version++}):undefined;
   (async()=>{
-   await init();await loadLook();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
+   await init();await prepare();await prepareEdits();await loadEqualizer();await loadLook();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
    const first=await one<Track>('SELECT * FROM tracks ORDER BY id DESC LIMIT 1');
-   await player.init(first);ready=true;
+   await player.init(first);ready=true;stopRecording=record(player);
    // Songs added by an earlier version are read once more, to pick up their track numbers.
    if(desktop){
     const stale=await query<{locator:string}>("SELECT locator FROM tracks WHERE source='local' AND stamp=''");
     if(stale.length){scanning='Reading track numbers…';try{await invoke('scan',{folders:stale.map(t=>t.locator)});await refresh()}finally{scanning=''}}
    }
   })().catch(error);
-  return ()=>{void progress?.then(off=>off());player.reset()};
+  return ()=>{void progress?.then(off=>off());stopRecording?.stop();player.reset()};
  });
  // Warm the first YouTube tracks of a list the user is browsing (a saved playlist, Liked
  // Songs, All Tracks) so pressing Play starts from the session's audio cache. Debounced
@@ -69,10 +138,22 @@
  });
  function go(to:string,push=true){
   if(push&&page!==to){history=history.slice(0,cursor+1);history.push(to);cursor++}
-  page=to;text=source=sort=menu='';selecting=false;chosen=new Set();navOpen=false;player.expanded=false;pane.scrollTop=0;
+  page=to;text=source=sort=menu='';arranging=0;selecting=false;chosen=new Set();navOpen=false;player.expanded=false;pane.scrollTop=0;
+ }
+ // The playlist being re-arranged. Dragging only makes sense on its own order, with nothing filtered out.
+ let arranging=$state(0);
+ const reorderable=$derived(!!list&&arranging===list.id&&!sort&&!source&&!text);
+ function startArrange(id:number){if(page!==String(id))go(String(id));text=source=sort='';selecting=false;chosen=new Set();arranging=id}
+ async function moveSong(from:number,to:number){
+  const id=Number(page),order=(await query<{track:number}>('SELECT track FROM entries WHERE playlist=? ORDER BY position',[id])).map(r=>r.track);
+  order.splice(to,0,...order.splice(from,1));
+  // New places all sit past the old ones, so one statement can never collide halfway.
+  const {last}=await one<{last:number}>('SELECT max(position) AS last FROM entries');
+  await db.execute('UPDATE entries SET position=?+1+(SELECT key FROM json_each(?) WHERE value=entries.track) WHERE playlist=?',[last,JSON.stringify(order),id]);
+  await refresh();
  }
  function back(n:number){cursor+=n;go(history[cursor],false)}
- function move(n:number){slide=(slide+n+mixes.length)%mixes.length}
+ function move(n:number){slide=(slide+n+sorted.length)%sorted.length}
  async function run(index:number,options:Filter=filter,mix=player.shuffle){
   if(options.page==='queue'){player.select(index);return}
   const order=await ids(options); if(order.length)player.start(order,index,mix);else notify('There are no tracks to play.');
@@ -182,6 +263,7 @@
   if(menu==='track'&&target){
    const t=target,liked=player.current?.id===t.id?player.current.liked:t.liked;
    const out:Item[]=[
+    ...(t.id>0?[{label:'Edit details',icon:Pencil,run:()=>{menu='';editing=[t]}}]:[]),
     {label:'Create playlist',icon:Plus,run:()=>void modal('Create Playlist',t)},
     {label:'Add to playlist',icon:ListMusic,key:'P',sub:[{label:'Create Playlist',icon:Plus,run:()=>void modal('Create Playlist',t)},...sorted.map(l=>({label:l.name,icon:ListMusic,run:()=>void add(l,t).catch(error)}))]},
    ];
@@ -194,6 +276,7 @@
    return [
     {label:'Create playlist',icon:Plus,run:()=>void modal('Create Playlist')},
     {label:'Rename playlist',icon:Pencil,run:()=>void modal('Rename playlist')},
+    {label:'Re-arrange',icon:ArrowUpDown,off:l.size<2,run:()=>{menu='';startArrange(l.id)}},
     {label:'Delete playlist',icon:Trash2,run:()=>void modal('Delete playlist')},
     {label:'Change icon',icon:ImagePlus,line:true,run:()=>chooseIcon(l.id)},
     ...(l.cover?[{label:'Remove icon',icon:ImageOff,run:()=>void setIcon(l.id,'').catch(error)}]:[]),
@@ -237,17 +320,22 @@
  async function youtube(){
   const q=ytQuery.trim();if(!q||busy)return;busy=true;
   try{
+   if(ytKind!=='songs'&&desktop&&!parseLink(q)){
+    const cards=await browse(ytKind,q);if(!cards.length){notify(`No ${ytKind} found.`);return}
+    trail=[];show({cards,cardKind:ytKind,found:[]});go('youtube');return;
+   }
    const {title,tracks}=await lookup(q,apiKey);
    if(!tracks.length){notify('No embeddable videos found.');return}
    // Importing a playlist link saves it as a playlist. Searches and single links are only shown.
    if(title){
     const playlist=await create(title);for(const video of tracks)await addTo(playlist,(await put(video)).id);
     await refresh();go(String(playlist));notify(`${tracks.length} added to ${title}`);
-   }else{found=await preview(tracks);go('youtube');version++}
+   }else{trail=[];show({cards:[],cardKind:'songs',found:await preview(tracks)});go('youtube')}
    ytQuery='';
   }catch(e){error(e)}finally{busy=false}
  }
  function keys(e:KeyboardEvent){
+  if(wrapped||editing||equalizing)return;
   if(e.key==='Escape'){menu='';navOpen=appearance=false;return}
   if(dialog.open||menu||cropping)return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search.focus();return}
@@ -260,11 +348,14 @@
  }
 </script>
 <svelte:window onkeydown={keys} onclick={(e)=>{if(!e.composedPath().some(n=>n instanceof Element&&n.matches('.popup')))menu=''}} onresize={()=>menu=''} oncontextmenu={context} />
-<!-- Only Windows gets the clear title bar. Linux keeps its system one, and a phone needs none. -->
-{#if desktop&&/Windows/i.test(navigator.userAgent)}<Titlebar/><Updater/>{/if}
-{#if picture}<div class="backdrop" aria-hidden="true"><div style:background-image={`url("${picture}")`} style:filter={look.blur?`blur(${look.blur}px)`:'none'} style:inset={`-${look.blur*2}px`}></div><i style:opacity={Math.max(look.darken,look.scheme==='light'?65:0)/100}></i></div>{/if}
+<!-- Only Windows gets the clear title bar. Linux keeps its system one, and a phone needs none.
+     Both desktops offer updates; a phone installs them by hand. -->
+{#if desktop&&/Windows/i.test(navigator.userAgent)}<Titlebar/>{/if}
+{#if desktop&&!android}<Updater/>{/if}
+{#if picture}<div class="backdrop" aria-hidden="true"><div style:background-image={`url("${picture}")`} style:filter={look.blur?`blur(${look.blur}px)`:'none'} style:inset={`-${look.blur*2}px`}></div><i style:opacity={look.scheme==='light'?0:look.darken/100}></i></div>{/if}
 {#if look.effect!=='None'&&look.strength}<Particles kind={look.effect} amount={look.strength}/>{/if}
 {#if appearance}<Appearance close={()=>appearance=false}/>{/if}
+{#if wrapped}<Wrapped close={()=>wrapped=false} {picture} accent={look.accent} {notify}/>{/if}
 {#if navOpen}<button aria-label="Close sidebar" class="veil" onclick={()=>navOpen=false}></button>{/if}
 <aside class={{visible:navOpen}}>
  <button class="brand" onclick={()=>go('home')}><img src="./mark.svg" alt=""/>Cadence</button>
@@ -272,6 +363,7 @@
   {#each navigation as item}
    <button class={{selected:page===item.id}} onclick={()=>go(item.id)}><item.icon size={20} strokeWidth={1.9}/>{item.label}</button>
   {/each}
+  {#if showWrapped}<button onclick={()=>{navOpen=false;void stopRecording?.flush().then(()=>wrapped=true)}}><Sparkles size={20} strokeWidth={1.9}/>Wrapped</button>{/if}
  </nav>
  <div class="playlists">
   <h3>Playlists</h3>
@@ -284,7 +376,7 @@
   {/each}
   </div>
  </div>
- <div class="settings"><button onclick={()=>modal('Settings')}><Settings size={20}/> Settings</button><button title="Appearance" class="icon" onclick={()=>{appearance=!appearance;navOpen=false}}><Palette size={20}/></button><button title="Keyboard shortcuts" class="icon" onclick={()=>modal('Keyboard shortcuts')}><Keyboard size={20}/></button></div>
+ <div class="settings"><button onclick={()=>modal('Settings')}><Settings size={20}/> Settings</button><button title="Appearance" class="icon" onclick={()=>{appearance=!appearance;navOpen=false}}><Palette size={20}/></button><button title="Equalizer" class="icon" onclick={()=>{equalizing=true;navOpen=false}}><SlidersHorizontal size={20}/></button><button title="Keyboard shortcuts" class="icon" onclick={()=>modal('Keyboard shortcuts')}><Keyboard size={20}/></button></div>
 </aside>
 <div class="workspace">
  <header>
@@ -295,29 +387,57 @@
   </label>
   <button class="folder" title="Add folder" disabled={!!scanning} onclick={()=>scan()}><FolderPlus size={18}/><span>{scanning||'Add Folder'}</span></button>
  </header>
- <main bind:this={pane} bind:clientHeight={height} onscroll={(e)=>{scroll=e.currentTarget.scrollTop;menu=''}}>
-  {#if featured}
-   {const mix=$derived(featured)}
-   <section class="hero" style:background-image={`url('${mix.cover.replace('.jpg','-full.jpg')}')`} aria-label="Featured playlist">
-    <div class="eyebrow"><AudioLines size={18} strokeWidth={2.5}/>Featured Playlist</div>
-    <h1><button class="cut" onclick={()=>go(String(mix.id))}>{mix.name}</button></h1>
-    <p>{mix.size} tracks <b>•</b> {Math.round(mix.seconds/60)} min</p>
-    <div class="actions"><button class="primary" onclick={()=>startMix(mix)}>{#if isPlaying(mix)}<Pause size={16} fill="currentColor"/>Pause{:else}<Play size={16} fill="currentColor"/>Play All{/if}</button>
-     <button class="round" title="Shuffle playlist" onclick={()=>startMix(mix,true)}><Shuffle size={18}/></button>
-    </div>
-    {#if mixes.length>1}<div class="slides">{#each mixes as m,i}<button aria-label={m.name} class={{here:m.id===mix.id}} onclick={()=>slide=i}></button>{/each}</div>
-    <div class="arrows"><button class="round" title="Previous playlist" onclick={()=>move(-1)}><ChevronLeft size={18}/></button><button class="round" title="Next playlist" onclick={()=>move(1)}><ChevronRight size={18}/></button></div>{/if}
+ <main bind:this={pane} style:--stick={page==='youtube'?`${connectHeight}px`:list?`${headHeight}px`:'0px'} bind:clientHeight={height} onscroll={(e)=>{scroll=e.currentTarget.scrollTop;menu=''}}>
+  {#if page==='home'&&!text&&sorted.length}
+   <section class="featured" aria-label="Featured playlists">
+    {#each shown as mix (mix.id)}
+     <article class="hero" style:background-image={mix.cover?`url('${mix.cover.replace('.jpg','-full.jpg')}')`:undefined}>
+      <div class="eyebrow"><AudioLines size={16} strokeWidth={2.5}/>Featured Playlist</div>
+      <h1><button class="cut" onclick={()=>go(String(mix.id))}>{mix.name}</button></h1>
+      <p>{mix.size} tracks <b>•</b> {lasts(mix.seconds)}</p>
+      <div class="actions"><button class="primary" onclick={()=>startMix(mix)}>{#if isPlaying(mix)}<Pause size={16} fill="currentColor"/>Pause{:else}<Play size={16} fill="currentColor"/>Play All{/if}</button>
+       <button class="round" title="Shuffle playlist" onclick={()=>startMix(mix,true)}><Shuffle size={18}/></button>
+      </div>
+     </article>
+    {/each}
+    {#if sorted.length>3}<div class="arrows"><button class="round" title="Previous playlists" onclick={()=>move(-1)}><ChevronLeft size={18}/></button><button class="round" title="Next playlists" onclick={()=>move(1)}><ChevronRight size={18}/></button></div>{/if}
    </section>
   {/if}
+  {#if list}
+   <section class="plhero">
+    <button class="plcover" title="Change playlist picture" onclick={()=>list&&chooseIcon(list.id)}>
+     {#if list.cover}<img src={list.cover} alt=""/>{:else if collage.length>3}<span class="four">{#each collage as picture,i (i)}<img src={picture} alt=""/>{/each}</span>{:else if collage.length}<img src={collage[0]} alt=""/>{:else}<Music2 size={56}/>{/if}
+     <span class="choose"><Pencil size={30}/>Choose photo</span>
+    </button>
+    <div class="plwords"><span>Playlist</span><h1 class="accent cut" title={list.name}>{list.name}</h1><p>{count} {count===1?'song':'songs'}{total?` · ${lasts(total)}`:''}</p></div>
+   </section>
+  {/if}
+  <div class={['top',{stick:page==='youtube'||!!list}]}>
   {#if page==='youtube'}
-   <section class="connect"><h2><Youtube size={25}/>YouTube Search</h2>
+   <section class="connect" bind:offsetHeight={connectHeight}><h2><Youtube size={25}/>YouTube Search</h2>
     <form onsubmit={e=>{e.preventDefault();youtube()}}><input aria-label="Search YouTube" placeholder="Search YouTube or paste a video or playlist URL" bind:value={ytQuery} required/><button class="primary" disabled={busy}>{busy?'Searching…':parseLink(ytQuery)?.list?'Import':'Search'}</button></form>
+    {#if desktop}<div class="kinds" role="group" aria-label="Search for">{#each ['songs','albums','artists','playlists'] as kind (kind)}<button class={['chip',{on:ytKind===kind}]} aria-pressed={ytKind===kind} onclick={()=>ytKind=kind as Kind}>{kind[0].toUpperCase()+kind.slice(1)}</button>{/each}</div>{/if}
     {#if !desktop}<p>Video links work without a key. Search and playlist imports require a <button class="accent" onclick={()=>modal('Settings')}>YouTube Data API key</button>.</p>{/if}
    </section>
   {/if}
-  <div class="sectionhead">
+  {#if page==='youtube'&&result.view}
+   <div class="opened">
+    <button class="chip" onclick={backResult}><Back size={15}/>Results</button>
+    {#if result.view.image}<img class={{person:result.view.kind==='artist'}} src={result.view.image} alt="" referrerpolicy="no-referrer"/>{/if}
+    <h2 class="accent">{result.view.title}</h2>
+    {#if result.view.kind!=='artist'}<button class="chip" disabled={busy||!found.length} onclick={saveCollection}><Plus size={15}/>Save as playlist</button>{/if}
+   </div>
+  {/if}
+  {#if page==='youtube'&&result.cards.length}
+   {#if result.view}<h3>Albums</h3>{/if}
+   <Cards cards={result.cards} kind={result.cardKind} open={card=>void openCard(card)}/>
+   
+  {/if}
+  <div class={['sectionhead',{gone:page==='youtube'&&!found.length&&!!(result.cards.length||result.view),plbar:!!list,docked}]} bind:offsetHeight={headHeight} bind:this={barhead}>
+   {#if list}<button class="barplay" title={isPlaying(list)?'Pause':'Play playlist'} disabled={!count} onclick={()=>{if(!list)return;if(playingMix===list.id&&player.current)toggle();else{playingMix=list.id;void run(0).catch(error)}}}>{#if isPlaying(list)}<Pause size={18} fill="currentColor"/>{:else}<Play size={18} fill="currentColor"/>{/if}</button>{/if}
+   {#if list}<button class={['icon','mix',{enabled:player.shuffle}]} title="Shuffle" aria-pressed={player.shuffle} onclick={()=>player.setShuffle()}><Shuffle size={21}/></button>{/if}
    {#if list}<button class="listicon" title="Change playlist icon" onclick={()=>list&&chooseIcon(list.id)}>{#if list.cover}<img src={list.cover} alt=""/>{:else}<ImagePlus size={18}/>{/if}</button>{/if}
-   <h2 class="cut">{page==='youtube'?'Results':heading}</h2><span class="count">{count}</span>
+   <h2 class={['cut',{accent:page==='youtube'||!!list}]}>{page==='youtube'?(result.view?'Songs':'Results'):heading}</h2><span class="count">{count}</span>{#if count&&total}<span class="total" title="Total time">{lasts(total)}</span>{/if}
    {#if list}<button class="icon" title="Playlist options" onclick={(e)=>{e.stopPropagation();popup('list',e)}}><Ellipsis size={20}/></button>{/if}
    {#if page==='local'&&folders.length}<button class="icon" title="Rescan folders" disabled={!!scanning} onclick={()=>scan(true)}><RefreshCcw size={16}/></button>{/if}
    {#if page!=='queue'&&page!=='youtube'}
@@ -325,24 +445,30 @@
      <div class="filters">
       <button class="chip" onclick={()=>selectAll().catch(error)}><ListChecks size={15}/>Select all</button>
       {#if list}<button class="chip" disabled={!chosen.size} onclick={()=>takeOut().catch(error)}>Remove from playlist</button>{/if}
+      <button class="chip" disabled={!chosen.size} onclick={()=>editChosen().catch(error)}><Pencil size={15}/>Edit</button>
       <button class="chip danger" disabled={!chosen.size} onclick={()=>modal('Delete songs')}><Trash2 size={15}/>Delete {chosen.size||''}</button>
       <button class="chip" onclick={()=>select(false)}>Cancel</button>
      </div>
+    {:else if reorderable}
+    <div class="filters"><span class="total">Drag songs to move them</span><button class="chip" onclick={()=>arranging=0}>Done</button></div>
     {:else}
     <div class="filters">
      {#if list&&desktop}<button class="chip" disabled={!!scanning} onclick={()=>list&&addFiles(list.id)}><Upload size={15}/>Add files</button>{/if}
      <button class="chip" disabled={!count} onclick={()=>select(true)}><Trash2 size={15}/>Delete</button>
      {#if page!=='local'}<label><span>{source==='youtube'?'YouTube':source==='local'?'Local':'All sources'}</span><ChevronDown size={15}/><select aria-label="Source" bind:value={source} onchange={()=>pane.scrollTop=0}><option value="">All sources</option><option value="local">Local</option><option value="youtube">YouTube</option></select></label>{/if}
-     <label class="sort"><ArrowDownWideNarrow size={17}/><span>{sort||(list?'Playlist order':page==='local'?'Album':'Recently added')}</span><ChevronDown size={15}/><select aria-label="Sort by" bind:value={sort} onchange={()=>pane.scrollTop=0}><option value="">{list?'Playlist order':page==='local'?'Album':'Recently added'}</option>{#each page==='local'?['Recently added','Title','Artist','Duration']:['Title','Artist','Album','Duration'] as s}<option>{s}</option>{/each}</select></label>
+     <label class="sort"><ArrowDownWideNarrow size={17}/><span>{sort||(list?'Playlist order':page==='local'?'Oldest albums first':'Recently added')}</span><ChevronDown size={15}/><select aria-label="Sort by" bind:value={sort} onchange={()=>pane.scrollTop=0}><option value="">{list?'Playlist order':page==='local'?'Oldest albums first':'Recently added'}</option>{#each page==='local'?['Newest albums first','Recently added','Title','Artist','Duration']:['Title','Artist','Oldest albums first','Newest albums first','Duration'] as s}<option>{s}</option>{/each}</select></label>
     </div>
     {/if}
    {/if}
   </div>
-  {#if ready}<Tracks {player} {selecting} {chosen} {pick} {version} {filter} {scroll} {height} bind:count {like} {notify} play={(n)=>{playingMix=0;run(n)}} menu={(e,t)=>{e.stopPropagation();popup('track',e,t)}}/>{/if}
+  </div>
+  {#if ready&&!(page==='youtube'&&!found.length&&(result.cards.length||result.view))}<Tracks {player} arranging={reorderable} reorder={(a,b)=>void moveSong(a,b).catch(error)} {selecting} {chosen} {pick} {version} {filter} {scroll} {height} bind:count bind:total {like} {notify} play={(n)=>{playingMix=0;run(n)}} menu={(e,t)=>{e.stopPropagation();popup('track',e,t)}}/>{/if}
  </main>
 </div>
-<Transport {player} {like} {toggle} queue={page==='queue'} showQueue={()=>page==='queue'&&cursor?back(-1):go('queue')}/>
+<Transport {player} {like} {toggle} showEqualizer={()=>equalizing=true} queue={page==='queue'} showQueue={()=>page==='queue'&&cursor?back(-1):go('queue')}/>
 {#if menu}<ContextMenu head={menuHead()} quick={quick()} items={entries()} x={mx} y={my} close={()=>menu=''}/>{/if}
+{#if equalizing}<Equalizer fail={error} close={()=>equalizing=false}/>{/if}
+{#if editing}<EditDetails tracks={editing} fail={error} done={changed=>void edited(changed).catch(error)}/>{/if}
 <input type="file" accept="image/*" hidden bind:this={picker} onchange={upload}/>
 {#if cropping}<Cropper file={cropping} fail={error} done={cover=>{cropping=undefined;if(cover)void setIcon(iconFor,cover).catch(error)}}/>{/if}
 <dialog bind:this={dialog} aria-label={mode}>

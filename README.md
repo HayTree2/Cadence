@@ -4,8 +4,9 @@ A music player for your own files and YouTube, built with Tauri 2, Rust and Svel
 
 ## Features
 
-- Local library with album art, ordered by album and track number
-- YouTube search and playlist import, with no API key needed
+- Local library with album art, sorted by album, track number or year, with editable details
+- YouTube search for songs, albums, artists and playlists, with no API key needed
+- Yearly Wrapped (counts January 1 to December 5, shown from December 6) and an equalizer
 - Playlists with custom cropped pictures, liked songs and a queue
 - Background picture, accent colours, light and dark themes, falling effects
 - Keyboard shortcuts and right-click menus
@@ -15,7 +16,7 @@ A music player for your own files and YouTube, built with Tauri 2, Rust and Svel
 | Platform | State |
 |---|---|
 | Windows | Works. Installer with auto-update. |
-| Linux | `.deb` and AppImage in the releases. No auto-update. |
+| Linux | `.deb` and AppImage in the releases, with auto-update. |
 | Android 8+ | Builds as APKs. Tested on an emulator only. No auto-update. |
 
 ## Install on Windows
@@ -46,12 +47,12 @@ npm run tauri -- build --bundles appimage,deb
 
 The packages need at least the C library version of the system they are built on or bundle, so build on the oldest system you want to support.
 
-## Release a Windows update
+## Release an update
 
-This needs the private updater signing key in `~/.tauri/cadence-updater.key` and a signed-in GitHub CLI.
+This builds and publishes Windows and Linux. It needs the private updater signing key in `~/.tauri/cadence-updater.key`, a signed-in GitHub CLI and Ubuntu in WSL. Android APKs are built with `tools\android-release.ps1` and uploaded to the same release.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0.2.0 -Notes "What changed"
+powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 1.2.0 -Notes "What changed"
 ```
 
 ## Note

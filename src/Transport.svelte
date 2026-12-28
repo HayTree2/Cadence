@@ -1,9 +1,9 @@
 <script lang="ts">
- import { Play,Pause,Shuffle,Repeat,Repeat1,SkipForward,SkipBack,Volume2,VolumeX,Heart,ListMusic,Maximize2,Minimize2,Music2,ChevronDown,Youtube } from '@lucide/svelte';
+ import { Play,Pause,Shuffle,Repeat,Repeat1,SkipForward,SkipBack,Volume2,VolumeX,Heart,ListMusic,Maximize2,Minimize2,SlidersHorizontal,Music2,ChevronDown,Youtube } from '@lucide/svelte';
  import { art,largeArt,time,type Track } from './library';
  import type {Playback} from './playback.svelte';
  import {look,imageURL} from './look.svelte';
- let {player:p, like, queue, toggle, showQueue}:{player:Playback;like:(track:Track)=>void;queue:boolean;toggle:()=>void;showQueue:()=>void}=$props();
+ let {player:p, like, queue, toggle, showQueue, showEqualizer}:{showEqualizer:()=>void;player:Playback;like:(track:Track)=>void;queue:boolean;toggle:()=>void;showQueue:()=>void}=$props();
  let track=$derived(p.current);
  let video=$derived(track?.source==='youtube');
  let focus=$state(false);
@@ -55,6 +55,7 @@
   </div>
  </div>
  <div class="utilities">
+  <button class="icon" title="Equalizer" onclick={showEqualizer}><SlidersHorizontal size={20}/></button>
   <button class={['icon',{enabled:queue}]} title="Queue" onclick={()=>{focus=false;showQueue()}}><ListMusic size={21}/></button>
   <button class="icon volume" title={p.volume?'Mute':'Unmute'} onclick={()=>p.mute()}>{#if p.volume}<Volume2 size={21}/>{:else}<VolumeX size={21}/>{/if}</button>
   <input type="range" aria-label="Volume" step="0.01" min="0" max="1" value={p.volume} style:--fill={`${p.volume*100}%`} oninput={(e)=>p.setVolume(e.currentTarget.valueAsNumber)}/>

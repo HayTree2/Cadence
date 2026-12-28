@@ -19,7 +19,7 @@ main{overflow:auto;position:relative;padding:1px var(--pad) 20px;flex:1;overflow
 
 :root{--bg:#111214;--side-bg:#0c0d0f;--raised:#1b1c1f;--panel:#1d1e22;--chip:#262729;--bar-bg:#191a1d;--text:#f2f3f4;--soft:#a8abb2;--tint:255 255 255;--side-alpha:100%;--side-blur:0px;--bar-alpha:100%;color:var(--text);background:var(--bg)}
 :root[data-scheme=light]{color-scheme:light;--bg:#f6f6f4;--side-bg:#ebebe8;--raised:#ffffff;--panel:#ffffff;--chip:#e6e6e3;--bar-bg:#ffffff;--text:#1b1d20;--soft:#565a62;--dim:#5a5e66;--muted:#6b6f77;--tint:0 0 0}
-:root[data-scheme=light] :is(.accent,.enabled,.active .trackname,aside .selected,.folder svg,.active .idx button){color:color-mix(in srgb,var(--accent),black 50%)!important}
+:root[data-scheme=light] :is(.accent,.enabled,.active .trackname,aside .selected,.folder svg,.active .idx button){color:var(--accent)!important}
 :root[data-scheme=light] .badge.yt{color:#a82a2a}
 #app{background:transparent}body{background:var(--bg)!important}
 .hero h1{color:#fff}
@@ -79,3 +79,87 @@ main{overflow:auto;position:relative;padding:1px var(--pad) 20px;flex:1;overflow
 .popup.ctx.inline .flyout{position:static;width:auto;max-height:220px;margin:4px 0 4px 16px;box-shadow:none}
 /* On a phone the list buttons drop to a second row instead of squeezing out the title. */
 @media(max-width:515px){.sectionhead{flex-wrap:wrap}.sectionhead .filters{flex-wrap:wrap}}
+
+/* Three featured playlists side by side, so a cover is not stretched across the page. */
+.featured{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;position:relative}
+.featured .hero{background-size:cover;background-position:center;justify-content:flex-end;padding:18px}
+.featured .hero:before{background:linear-gradient(0deg,rgb(8 6 8 / .9),rgb(8 6 8 / .45) 55%,transparent)}
+.featured .hero h1{font-size:clamp(22px,2.4vw,36px);color:#fff}.featured .hero .actions{margin-top:12px}.featured .hero p{color:#e8e8ea}
+.featured>.arrows{right:10px;top:10px;bottom:auto}
+@media(max-width:759px){.featured{gap:8px}.featured .hero{padding:10px}.featured .eyebrow,.featured .hero p,.featured .actions .round{display:none}.featured .hero h1{font-size:17px}.featured .actions .primary{padding:0 10px;font-size:12px}}
+.hero+.top>.sectionhead,.featured+.top>.sectionhead{margin-top:27px}
+.top{display:flow-root}
+.headings{top:calc(var(--stick,0px) - 1px)}
+/* Chosen colour for the playlist name, the search results title and the tick boxes. */
+.sectionhead h2.accent{color:var(--accent)}
+.song[aria-selected] .idx button{color:var(--accent)}
+/* A faint dark edge keeps white text readable over a pale wallpaper. */
+:root:not([data-scheme=light]) body{text-shadow:-1px 0 1px rgb(0 0 0 / .9),1px 0 1px rgb(0 0 0 / .9),0 -1px 1px rgb(0 0 0 / .9),0 1px 1px rgb(0 0 0 / .9),0 1px 4px rgb(0 0 0 / .6)}
+.primary,.play,.chip.danger,.popup.ctx button:hover,.popup.ctx button:focus-visible{text-shadow:none}
+/* Light theme: the wallpaper stays as it is, and the panels and rows are white or light grey. */
+:root[data-scheme=light] .song{background:rgb(255 255 255 / .5)}:root[data-scheme=light] .song.odd{background:rgb(205 208 216 / .5)}
+:root[data-scheme=light] .song.active,:root[data-scheme=light] .song.chosen{background:color-mix(in srgb,var(--accent) 28%,#fff)}
+:root[data-scheme=light] .hero{text-shadow:0 1px 3px #000a}
+
+/* Over a wallpaper the sidebar uses full-strength text, not grey. */
+:root[data-image] aside{color:var(--text)}
+:root[data-scheme=light] :is(.filters label,.chip:not(.danger)){background:rgb(255 255 255 / .85)}
+/* See-through panels in light theme: a faint light edge keeps the dark text readable. */
+/* The browser gives buttons no text shadow of their own, so song titles missed the outline. */
+button,select{text-shadow:inherit}
+/* Only the search card and the playlist's name bar stay in view, each with its own see-through background. */
+.top.stick{display:contents}
+.top.stick .connect,.top.stick>.sectionhead:only-child{position:sticky;top:-1px;z-index:4;border-radius:16px;backdrop-filter:blur(16px);background:color-mix(in srgb,var(--raised) var(--head-alpha,55%),transparent)}
+.top.stick .connect{padding:14px 18px}.top.stick .connect form{margin:10px 0 0}.top.stick .connect+.sectionhead{margin-top:12px}
+.top.stick>.sectionhead:only-child{padding:10px 14px}
+.top.stick .connect input{background:color-mix(in srgb,var(--bg) calc(var(--head-alpha,55%) + 35%),transparent)}
+/* The sidebar and player bar are one panel: same colour, opacity and blur, with no line between them. */
+footer:not(.stage){background:color-mix(in srgb,var(--side-bg) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur));border-top:0}
+/* YouTube search tabs, and an opened artist, album or playlist. */
+.kinds{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.kinds .on{border-color:var(--accent);color:var(--accent)}
+.opened{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:18px 0 6px}.opened img{width:64px;height:64px;object-fit:cover;border-radius:10px}.opened img.person{border-radius:50%}
+.sectionhead.gone{display:none}
+.sectionhead .total{font-size:13px;color:var(--muted);white-space:nowrap}
+.sectionhead .barplay{width:40px;height:40px;flex:none;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#fff;border:0}.sectionhead .barplay:disabled{opacity:.4}
+.song.arranging{cursor:grab;touch-action:none;user-select:none}.song.dragged{opacity:.45}.dropline{position:absolute;left:0;right:0;height:3px;border-radius:2px;background:var(--accent);z-index:3;pointer-events:none}
+/* The heavy outline fills in small digits, so the bar's small print gets a single soft shadow and brighter letters. */
+.sectionhead .total,.sectionhead .count{color:var(--soft);font-weight:600;letter-spacing:.02em}
+:root:not([data-scheme=light]) .sectionhead :is(.total,.count){color:#fff;text-shadow:0 0 1px rgb(0 0 0),0 0 2px rgb(0 0 0 / .85),0 0 4px rgb(0 0 0 / .35)}
+/* Room inside the title's box, so its outline and tails are not shaved off. */
+.sectionhead h2{padding:0 5px;margin:0 -5px;line-height:1.5}
+/* The playlist menu dots follow your colour, with a dark edge so they stand out on any picture. */
+.sectionhead>.icon[title="Playlist options"]{color:var(--accent);filter:drop-shadow(0 0 1px #000c) drop-shadow(0 1px 2px #0008)}
+/* Playlist pages: a large header at the top, and the compact bar once you scroll past it. */
+.plhero{display:flex;align-items:flex-end;gap:24px;margin:14px 0 4px;padding:22px;border-radius:18px;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 42%,transparent),color-mix(in srgb,var(--accent) 8%,transparent))}
+.plcover{position:relative;flex:none;width:clamp(110px,20vw,210px);aspect-ratio:1;padding:0;border:0;border-radius:10px;overflow:hidden;display:grid;place-items:center;background:var(--raised);box-shadow:0 8px 30px rgb(0 0 0 / .45)}
+.plcover>img{width:100%;height:100%;object-fit:cover}.plcover .four{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}.plcover .four img{width:100%;height:100%;object-fit:cover;min-height:0}
+.plcover .choose{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:rgb(0 0 0 / .6);color:#fff;font-size:13px;font-weight:600;opacity:0}.plcover:hover .choose,.plcover:focus-visible .choose{opacity:1}
+.plwords{min-width:0;flex:1}.plwords span{font-size:13px;font-weight:600}.plwords h1{font-size:clamp(32px,6vw,72px);font-weight:800;line-height:1.2;padding:0 6px;margin:0 -6px}.plwords p{font-size:14px;margin:6px 0 0}
+.sectionhead.plbar{min-height:64px;box-sizing:border-box}
+.sectionhead .mix{color:var(--soft)}.sectionhead .mix.enabled{color:var(--accent)}
+.top.stick>.sectionhead.plbar:not(.docked){background:transparent;backdrop-filter:none}
+.sectionhead.plbar:not(.docked)>:is(.listicon,h2,.count,.total){display:none}
+.sectionhead.plbar:not(.docked) .barplay{width:52px;height:52px}
+@media(max-width:600px){.plhero{gap:14px;padding:14px}.plwords p{font-size:12px}}
+.sectionhead.plbar:not(.docked)>.icon{width:40px;height:40px;filter:drop-shadow(0 0 2px #000) drop-shadow(0 1px 3px #000a)}.sectionhead.plbar:not(.docked)>.icon svg{width:26px;height:26px}
+/* Names in your colour carry no dark outline: it looked heavy, and it was shaved off at the edges. */
+:root:not([data-scheme=light]) :is(.sectionhead h2.accent,.plwords h1.accent,.lists button,.playlists h3,aside .selected){text-shadow:none}
+/* Letters with tails, such as a y, need room below the line in the large header. */
+.plwords h1{line-height:1.3;padding-bottom:4px}
+/* The smaller names get a hair-thin edge to define them. The large header title stays clean. */
+:root:not([data-scheme=light]) :is(.sectionhead h2.accent,.lists button,.playlists h3,aside .selected){text-shadow:0 0 1px rgb(0 0 0 / .95),0 0 2px rgb(0 0 0 / .45)}
+.lists .cut,.sectionhead h2.cut{padding-inline:3px;margin-inline:-3px}
+/* Light theme uses black where other themes use grey. */
+:root[data-scheme=light]{--text:#000;--soft:#000;--dim:#000;--muted:#000}
+:root[data-scheme=light] :is(small,.search kbd){opacity:1;color:#000}
+:root[data-scheme=light] ::placeholder{color:#000;opacity:1}
+/* A hair of black around the red names: offset copies with no blur, so nothing bleeds. */
+:root[data-scheme] :is(.sectionhead h2.accent,.lists button,.playlists h3,aside .selected){text-shadow:-.5px 0 0 #000,.5px 0 0 #000,0 -.5px 0 #000,0 .5px 0 #000}
+/* Plain white theme (no wallpaper): no dark outlines or shadows. */
+:root[data-scheme=light]:not([data-image]) :is(.sectionhead h2.accent,.plwords h1.accent,.lists button,.playlists h3,aside .selected){text-shadow:none;color:var(--accent)}
+:root[data-scheme=light]:not([data-image]) .sectionhead>.icon{filter:none}
+/* Slightly larger sidebar text. */
+#app>aside,#app>aside nav button{font-size:15.5px}
+#app>aside .create{font-size:15.5px}
+#app>aside .lists button{font-size:18px;font-weight:650}
+#app>aside .playlists h3{font-size:14px}

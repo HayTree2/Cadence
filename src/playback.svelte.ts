@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { byId, db, setting, getSetting, desktop, android, type Track } from './library';
 import { loadAPI } from './youtube';
+import {attachWebAudio,detachWebAudio,resumeWebAudio} from './webaudio';
 
 type AudioAction='load'|'pause'|'play'|'stop'|'seek'|'state'|'volume';
 type Status={position:number,ended:boolean,paused:boolean};
@@ -137,6 +138,7 @@ export class Playback {
  private dropMedia(){
   clearTimeout(this.stallTimer);
   const audio=this.media;if(!audio)return;this.media=undefined;const url=audio.src;
+  detachWebAudio(audio);
   audio.ontimeupdate=audio.onended=audio.onerror=audio.onloadedmetadata=audio.ondurationchange=audio.onplaying=null;
   audio.pause();audio.removeAttribute('src');audio.load();URL.revokeObjectURL(url);
  }
@@ -146,8 +148,10 @@ export class Playback {
   const response=await fetch(t.locator);if(!response.ok)throw Error('Recording unavailable');
   const blob=await response.blob();if(token!==this.session)return;
   this.dropMedia();const audio=this.media=new Audio(URL.createObjectURL(blob));audio.volume=this.volume;
+  attachWebAudio(audio);resumeWebAudio();
   audio.currentTime=this.position;
   audio.ontimeupdate=()=>{if(token===this.session){this.position=audio.currentTime;this.syncVideo()}};
+  audio.onplaying=resumeWebAudio;
   audio.onended=()=>{if(token===this.session)this.finish()};
   audio.onerror=()=>{if(token===this.session){this.playing=false;this.loaded=false;this.notify('Recording unavailable')}};
   this.loaded=true;
@@ -166,7 +170,7 @@ export class Playback {
    if(t.source==='youtube'){const cur=this.current;void this.youtubeAudio(cur,token).catch(err=>{if(token===this.session){this.playing=false;this.loaded=false;this.notify(String(err))}});return}
    if(t.source==='sample'){
     await this.attach(t,token);if(token!==this.session)return;
-    void this.media?.play().catch(e=>{if(token===this.session){this.playing=false;this.notify(String(e))}});void this.prefetchNext();return;
+    resumeWebAudio();void this.media?.play().catch(e=>{if(token===this.session){this.playing=false;this.notify(String(e))}});void this.prefetchNext();return;
    }
    await native('load',this.volume,t.id);if(token!==this.session)return;
    this.nativeLoaded=true;this.loaded=true;void this.prefetchNext();let pending=false;
@@ -239,6 +243,7 @@ export class Playback {
   if(token!==this.session)return;
   const fetched=performance.now();
   this.dropMedia();const audio=this.media=new Audio(src);audio.volume=this.volume;
+  attachWebAudio(audio);resumeWebAudio();
   // yt-dlp resolved the stream; now watch whether the audio element actually starts.
   // Logged so a slow resolver can be told apart from a stalled media pipeline.
   let sounded=false;
@@ -250,7 +255,7 @@ export class Playback {
   if(audio.readyState>=1)ready();else audio.onloadedmetadata=ready;
   audio.ondurationchange=()=>{if(Number.isFinite(audio.duration)&&audio.duration>0)this.duration=audio.duration};
   audio.ontimeupdate=()=>{if(token===this.session){this.position=audio.currentTime;this.syncVideo();if(audio.currentTime>.05)heard()}};
-  audio.onplaying=()=>{if(token===this.session)heard()};
+  audio.onplaying=()=>{resumeWebAudio();if(token===this.session)heard()};
   audio.onended=()=>{if(token===this.session)this.finish()};
   audio.onerror=()=>{
    if(token!==this.session)return;
@@ -261,6 +266,7 @@ export class Playback {
    this.playing=false;this.loaded=false;this.notify('YouTube audio could not be loaded');
   };
   this.loaded=true;
+  resumeWebAudio();
   try{await audio.play()}
   catch(e){
    if(token!==this.session)return;
@@ -283,7 +289,7 @@ export class Playback {
    const diag=`readyState=${audio.readyState} networkState=${audio.networkState} paused=${audio.paused} t=${audio.currentTime} err=${audio.error?.code??'-'}`;
    if(!this.playing||audio.currentTime>.05){console.warn(`[yt] ${t.locator} no sound ${second?'after retry':'yet'}: ${diag}`);return}
    console.warn(`[yt] ${t.locator} stalled at 0:00: ${diag}`);
-   if(!second){if(audio.paused)void audio.play().catch(()=>{});this.watchStall(t,token,audio,fresh,attempt,true);return}
+   if(!second){if(audio.paused){resumeWebAudio();void audio.play().catch(()=>{})}this.watchStall(t,token,audio,fresh,attempt,true);return}
    if(attempt>=2){this.playing=false;this.loaded=false;this.notify('YouTube audio could not start.');return}
    void this.youtubeAudio(t,token,true,this.position,attempt+1).catch(e=>{if(token===this.session){this.playing=false;this.loaded=false;this.notify(String(e))}});
   },7000);
@@ -382,7 +388,7 @@ export class Playback {
   if(!t||t.source!=='youtube')return;
   const s=Math.max(0,Math.min(this.duration||t.duration||0,pos??this.position));
   this.position=s;
-  if(a){a.currentTime=s;if(this.playing)void a.play().catch(e=>{this.playing=false;this.notify(String(e))});else a.pause();return}
+  if(a){a.currentTime=s;if(this.playing){resumeWebAudio();void a.play().catch(e=>{this.playing=false;this.notify(String(e))})}else a.pause();return}
   // Desktop native audio was paused while the embed ran: seek back to where the
   // embed left off and carry on with the ad-free player.
   this.enqueue(async()=>{await native('seek',s);if(this.playing)await native('play');else await native('pause')});
@@ -445,7 +451,7 @@ export class Playback {
   this.playing=!this.playing;const play=this.playing;this.revision++;
   if(this.yt){if(play)this.yt.playVideo();else this.yt.pauseVideo()}
   else if(this.media){
-   if(play)void this.media.play().catch(e=>{this.playing=false;this.notify(String(e))});else this.media.pause();
+   if(play){resumeWebAudio();void this.media.play().catch(e=>{this.playing=false;this.notify(String(e))})}else this.media.pause();
    if(this.vid){if(play)void this.vid.play().catch(()=>{});else this.vid.pause()}
   }
   else{
@@ -461,7 +467,7 @@ export class Playback {
  }
  seek(seconds:number){
   const t=this.current;if(!this.loaded&&t?.source!=='sample')return;
-  const s=Math.min(this.duration,Math.max(0,seconds)); this.position=s;this.revision++;
+  const s=Math.min(this.duration,Math.max(0,seconds)); this.position=s;this.revision++;resumeWebAudio();
   if(!this.loaded&&t){const token=this.session;this.enqueue(async()=>{if(token!==this.session)return;if(!this.loaded)await this.attach(t,token);else if(this.media)this.media.currentTime=this.position});return}
   if(this.yt)this.yt.seekTo(s,true);
   else if(this.media){this.media.currentTime=s;if(this.vid){try{this.vid.currentTime=s}catch{}}}

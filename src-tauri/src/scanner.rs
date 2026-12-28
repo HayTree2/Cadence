@@ -69,6 +69,7 @@ struct Track {
     artist: String,
     album: String,
     number: i64,
+    year: i64,
     seconds: i64,
     art: String,
     stamp: String,
@@ -92,6 +93,7 @@ fn parse(file: &Path, art_dir: &Path, stamp: String) -> Option<Track> {
         path: file.to_string_lossy().into_owned(),
         stamp,
         art,
+        year: tag.and_then(|t| t.year()).map_or(0, i64::from),
         number: number(
             tag.and_then(|t| t.disk()),
             tag.and_then(|t| t.track()),
@@ -117,8 +119,8 @@ fn parse(file: &Path, art_dir: &Path, stamp: String) -> Option<Track> {
 async fn flush(pool: &SqlitePool, rows: &mut Vec<Track>) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     for t in rows.drain(..) {
-        sqlx::query("INSERT INTO tracks(source,locator,title,artist,album,duration,art,stamp,number) VALUES('local',?,?,?,?,?,?,?,?) ON CONFLICT(source,locator) DO UPDATE SET title=excluded.title,artist=excluded.artist,album=excluded.album,duration=excluded.duration,art=excluded.art,stamp=excluded.stamp,number=excluded.number")
-        .bind(t.path).bind(t.title).bind(t.artist).bind(t.album).bind(t.seconds).bind(t.art).bind(t.stamp).bind(t.number).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO tracks(source,locator,title,artist,album,duration,art,stamp,number,year) VALUES('local',?,?,?,?,?,?,?,?,?) ON CONFLICT(source,locator) DO UPDATE SET title=excluded.title,artist=excluded.artist,album=excluded.album,duration=excluded.duration,art=excluded.art,stamp=excluded.stamp,number=excluded.number,year=excluded.year")
+        .bind(t.path).bind(t.title).bind(t.artist).bind(t.album).bind(t.seconds).bind(t.art).bind(t.stamp).bind(t.number).bind(t.year).execute(&mut *tx).await?;
     }
     tx.commit().await
 }

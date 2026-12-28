@@ -21,6 +21,8 @@ foreach ($edit in @(@('src-tauri\tauri.conf.json', '("version":")[^"]+(")'), @('
 $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$HOME=~$([char]0x1f)--remap-path-prefix=$root=cadence"
 $env:TAURI_SIGNING_PRIVATE_KEY = [IO.File]::ReadAllText($key)
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
+# A test setting that unlocks Wrapped early must never reach a published build.
+$env:VITE_WRAPPED_TEST = $null
 npm run tauri -- build --bundles nsis
 if ($LASTEXITCODE) { throw 'Build failed' }
 
@@ -32,7 +34,19 @@ foreach ($encoding in [Text.Encoding]::ASCII, [Text.Encoding]::Unicode) {
         throw "The program contains the Windows user name, so it was not published."
     }
 }
-if ($NoPublish) { Write-Host "Built $installer"; return }
+# Linux is built in Ubuntu (WSL), then signed here so the key never leaves Windows.
+$linux = Join-Path $root 'src-tauri\target\linux'
+$script = (wsl.exe -d Ubuntu -u root -- wslpath -a ($root -replace '\\', '/')).Trim()
+wsl.exe -d Ubuntu -u root -- bash "$script/tools/linux-build.sh" "$script" $Version
+if ($LASTEXITCODE) { throw 'Linux build failed' }
+$appimage = Join-Path $linux "Cadence_${Version}_amd64.AppImage"
+$deb = Join-Path $linux "Cadence_${Version}_amd64.deb"
+foreach ($file in $appimage, $deb) {
+    Remove-Item "$file.sig" -ErrorAction SilentlyContinue
+    npm run tauri -- signer sign --app-version $Version $file
+    if ($LASTEXITCODE -or -not (Test-Path "$file.sig")) { throw "Signing failed: $file" }
+}
+if ($NoPublish) { Write-Host "Built $installer, $appimage and $deb"; return }
 
 $manifest = Join-Path $root 'src-tauri\target\release\bundle\latest.json'
 $json = @{
@@ -40,10 +54,18 @@ $json = @{
     platforms = @{ 'windows-x86_64' = @{
         signature = [IO.File]::ReadAllText("$installer.sig")
         url = "https://github.com/$repo/releases/download/v$Version/$name"
+    }
+    'linux-x86_64-appimage' = @{
+        signature = [IO.File]::ReadAllText("$appimage.sig")
+        url = "https://github.com/$repo/releases/download/v$Version/Cadence_${Version}_amd64.AppImage"
+    }
+    'linux-x86_64-deb' = @{
+        signature = [IO.File]::ReadAllText("$deb.sig")
+        url = "https://github.com/$repo/releases/download/v$Version/Cadence_${Version}_amd64.deb"
     } }
 } | ConvertTo-Json -Depth 4
 [IO.File]::WriteAllText($manifest, $json, $utf8)
 
-& $gh release create "v$Version" $installer $manifest --repo $repo --title "Cadence $Version" --notes $Notes
+& $gh release create "v$Version" $installer $appimage $deb $manifest --repo $repo --title "Cadence $Version" --notes $Notes
 if ($LASTEXITCODE) { throw 'Publishing failed' }
 Write-Host "Published Cadence $Version"

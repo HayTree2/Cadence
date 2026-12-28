@@ -50,7 +50,7 @@ impl Player {
                         }
                         let next = Sink::connect_new(stream.as_ref().unwrap().mixer());
                         next.set_volume(v.clamp(0., 1.) as f32);
-                        next.append(decoder);
+                        next.append(crate::equalizer::Equalized::new(decoder));
                         sink = Some(next);
                     }
                     let track = sink.as_ref().ok_or("No audio loaded")?;

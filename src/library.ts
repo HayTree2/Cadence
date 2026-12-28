@@ -5,12 +5,12 @@ export const desktop=isTauri();
 // mirrors them into app storage; see src-tauri/android/YtdlPlugin.kt.
 export const android=desktop&&/Android/i.test(navigator.userAgent);
 export type Source='local'|'youtube'|'sample';
-export type Track={id:number,source:Source,locator:string,title:string,artist:string,album:string,duration:number,art:string,liked:number};
+export type Track={id:number,source:Source,locator:string,title:string,artist:string,album:string,duration:number,art:string,liked:number,year?:number};
 export type Playlist={id:number,name:string,cover:string};
 export type Filter={page:string,text:string,source:string,sort:string,found?:number[]};
-export function art(t:Track){return t.art && t.source==='local' && desktop ? convertFileSrc(t.art): t.art}
+export function art(t:Track){return t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art): t.art}
 // The scanner saves a large copy of each local cover next to the small one.
-export function largeArt(t:Track){return t.art && t.source==='local' && desktop ? convertFileSrc(t.art.replace(/\.jpg$/,'-full.jpg')): t.art}
+export function largeArt(t:Track){return t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art.replace(/\.jpg$/,'-full.jpg')): t.art}
 export function time(s:number){s=Math.max(0,Math.floor(s||0));return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}
 export let db:Pick<Database,'select'|'execute'>;
 export async function query<T>(sql:string,args:unknown[]=[]){return db.select<T[]>(sql,args)}
@@ -20,6 +20,7 @@ export async function getSetting(key:string){return (await one<{value:string}>('
 // Search results stay in memory, under negative ids, until they are added to a playlist or liked.
 const drafts=new Map<number,Track>();
 let draft=0;
+export const drafted=(id:number)=>drafts.get(id);
 export async function preview(videos:Omit<Track,'id'|'liked'>[]){
  const out:number[]=[];
  for(const v of videos){
@@ -41,8 +42,10 @@ export async function put(t:Omit<Track,'id'|'liked'>){
  await db.execute('INSERT INTO tracks(source,locator,title,artist,album,duration,art) VALUES(?,?,?,?,?,?,?) ON CONFLICT(source,locator) DO UPDATE SET title=excluded.title, artist=excluded.artist, album=excluded.album,duration=excluded.duration,art=excluded.art',[source,locator,title,artist,album,duration,art]);
  return one<Track>('SELECT * FROM tracks WHERE locator=? AND source=?',[locator,source]);
 }
-// Album by album, each in its numbered order; songs without a number come last, by title.
-export const albumOrder='album COLLATE NOCASE,number=0,number,title COLLATE NOCASE';
+// Album by album in order of release, each in its numbered order. Albums with no year come after the rest,
+// and songs without a number come last in their album, by title.
+const byYear=(way:'ASC'|'DESC')=>`min(nullif(year,0)) OVER (PARTITION BY album COLLATE NOCASE) ${way} NULLS LAST,album COLLATE NOCASE,number=0,number,title COLLATE NOCASE`;
+export const albumOrder=byYear('ASC');
 export function selection(f:Filter){
  if(f.page==='youtube'){
   const {from,args}=listed(f.found??[]);const text=f.text.trim();
@@ -55,7 +58,7 @@ export function selection(f:Filter){
  if(f.source==='youtube')terms.push("source='youtube'");
  if(f.text.trim()){terms.push("instr(lower(title||' '||artist||' '||album),lower(?))>0");args.push(f.text.trim())}
  from+=' WHERE '+terms.join(' AND ');
- const order=' ORDER BY '+({Title:'title COLLATE NOCASE',Artist:'artist COLLATE NOCASE',Album:albumOrder,Duration:'duration', 'Recently added':'t.id DESC'}[f.sort]??(Number(f.page)?'e.position':f.page==='local'?albumOrder:'t.id DESC'));
+ const order=' ORDER BY '+({Title:'title COLLATE NOCASE',Artist:'artist COLLATE NOCASE','Oldest albums first':albumOrder,'Newest albums first':byYear('DESC'),Duration:'duration', 'Recently added':'t.id DESC'}[f.sort]??(Number(f.page)?'e.position':f.page==='local'?albumOrder:'t.id DESC'));
  return {from,args,order};
 }
 export async function ids(filter:Filter){const {from,args,order}=selection(filter);const row=await one<{ids:string}>('SELECT json_group_array(id) AS ids FROM (SELECT t.id'+from+order+')',args);return JSON.parse(row.ids) as number[]}

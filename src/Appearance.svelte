@@ -4,7 +4,7 @@
  let {close}:{close:()=>void}=$props();
  let picker:HTMLInputElement,problem=$state('');
  async function pick(){const file=picker.files?.[0];picker.value='';if(!file)return;problem='';try{await uploadImage(file)}catch(e){problem=e instanceof Error?e.message:String(e)}}
- type Key='darken'|'blur'|'sideOpacity'|'sideBlur'|'barOpacity'|'strength';
+ type Key='darken'|'blur'|'sideOpacity'|'sideBlur'|'headOpacity'|'strength';
 </script>
 {#snippet slider(key:Key,title:string,help:string,min:number,max:number,unit:string,off=false)}
  <label class={['setrow',{off}]}><span><strong>{title}</strong><small>{help}</small></span>
@@ -19,11 +19,11 @@
    <input type="file" accept="image/*" hidden aria-label="Background image" bind:this={picker} onchange={pick}/>
    {#if problem}<small class="warn">{problem}</small>{/if}
   </div>
-  {@render slider('darken','Shade background','Darkens the picture in dark mode and washes it out in light mode.',0,90,'%',!imageURL(look.image))}
+  {@render slider('darken','Shade background','Darkens the picture in dark mode. Light mode shows it as it is.',0,90,'%',!imageURL(look.image)||look.scheme==='light')}
   {@render slider('blur','Blur background','Softens the picture without blurring text.',0,30,'px',!imageURL(look.image))}
-  {@render slider('sideOpacity','Side panel opacity','Lets the background through the sidebar.',20,100,'%')}
-  {@render slider('sideBlur','Side panel blur','Softens what is behind the sidebar.',0,30,'px')}
-  {@render slider('barOpacity','Player bar opacity','Controls the playback bar surface.',20,100,'%')}
+  {@render slider('sideOpacity','Side and bottom bar opacity','Lets the background through both.',20,100,'%')}
+  {@render slider('sideBlur','Side and bottom bar blur','Softens what is behind both.',0,30,'px')}
+  {@render slider('headOpacity','Playlist bar opacity','The bar that stays on top of playlists and YouTube search.',20,100,'%')}
  </div>
  <h3>Colors</h3>
  <div class="card">

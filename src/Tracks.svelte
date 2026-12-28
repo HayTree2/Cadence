@@ -1,14 +1,15 @@
 <script lang="ts">
- import {Heart, Clock3, Ellipsis, Play, Pause, Music2, HardDrive, Youtube, SearchX, Square, SquareCheck} from '@lucide/svelte';
+ import {Heart, Clock3, Ellipsis, Play, Pause, Music2, HardDrive, Youtube, SearchX, Square, SquareCheck, GripVertical} from '@lucide/svelte';
  import {art, time, one, query, selection, listed, type Track, type Filter} from './library';
  import type {Playback} from './playback.svelte';
- let {player, filter, version, scroll, height, count=$bindable(0), play, like, menu, notify, selecting=false, chosen=new Set<number>(), pick=()=>{}} : {
+ let {player, filter, version, scroll, height, count=$bindable(0), total=$bindable(0), play, like, menu, notify, selecting=false, chosen=new Set<number>(), pick=()=>{}, arranging=false, reorder=()=>{}} : {
   player:Playback; filter:Filter; version:number; scroll:number; height:number; count:number;
-  play:(index:number)=>void;like:(track:Track)=>void;menu:(event:MouseEvent,track:Track)=>void;notify:(message:string)=>void;
+  total?:number;play:(index:number)=>void;like:(track:Track)=>void;menu:(event:MouseEvent,track:Track)=>void;notify:(message:string)=>void;
   selecting?:boolean;chosen?:Set<number>;pick?:(id:number)=>void;
+  arranging?:boolean;reorder?:(from:number,to:number)=>void;
  }=$props();
  const rowHeight=58;
- let container:HTMLDivElement;
+ let container:HTMLDivElement, headings:HTMLDivElement, space:HTMLDivElement;
  let rows=$state.raw<Track[]>([]), offset=$state(0), top=$state(0),ready=$state(false);
  let first=$derived(Math.max(0, Math.floor((scroll-top)/rowHeight/12)*12-6));
  const view=$derived.by(()=>{
@@ -18,7 +19,7 @@
  });
  $effect(()=>{
   version;const {from,args}=view;let canceled=false;
-  one<{n:number}>('SELECT count(*) n'+from,args).then(({n})=>{if(!canceled){count=n;ready=true}}).catch(e=>notify(String(e)));
+  one<{n:number;s:number}>('SELECT count(*) n, coalesce(sum(t.duration),0) s'+from,args).then(({n,s})=>{if(!canceled){count=n;total=s;ready=true}}).catch(e=>notify(String(e)));
   return ()=>{canceled=true};
  });
  $effect(()=>{
@@ -28,18 +29,47 @@
   return ()=>{canceled=true};
  });
  $effect(()=>{height;filter;scroll;top=container.offsetTop});
+ // The bars that stay on top are see-through, so cut the songs off where they pass under them.
+ $effect(()=>{
+  scroll;height;count;rows;selecting;
+  const main=container.closest('main')!;
+  const line=headings.offsetHeight?headings.getBoundingClientRect().bottom
+   :main.getBoundingClientRect().top+(parseFloat(main.style.getPropertyValue('--stick'))||0);
+  space.style.clipPath=`inset(${Math.max(0,line-space.getBoundingClientRect().top)}px 0 0 0)`;
+ });
+ // Dragging is done with pointer events: the desktop window keeps HTML drag and drop for dropped files.
+ // "to" is the gap the song would drop into, from 0 (above the first) to count (below the last).
+ let drag=$state.raw<{from:number,to:number}>();
+ let release=()=>{};
+ $effect(()=>()=>release());
+ function grab(event:PointerEvent,from:number){
+  if(!arranging||event.button!==0)return;
+  event.preventDefault();release();
+  const main=container.closest('main')!;let y=event.clientY;
+  const aim=()=>{drag={from,to:Math.max(0,Math.min(count,Math.round((y-space.getBoundingClientRect().top)/rowHeight)))}};
+  const follow=(e:PointerEvent)=>{y=e.clientY;aim()};
+  // Holding a song near the top or bottom scrolls the list.
+  const timer=window.setInterval(()=>{
+   const speed=y<headings.getBoundingClientRect().bottom+40?-16:y>main.getBoundingClientRect().bottom-60?16:0;
+   if(speed){main.scrollTop+=speed;aim()}
+  },30);
+  const drop=()=>{const d=drag;release();if(d&&d.to!==d.from&&d.to!==d.from+1)reorder(d.from,d.to>d.from?d.to-1:d.to)};
+  release=()=>{clearInterval(timer);removeEventListener('pointermove',follow);removeEventListener('pointerup',drop);removeEventListener('pointercancel',release);drag=undefined;release=()=>{}};
+  addEventListener('pointermove',follow);addEventListener('pointerup',drop);addEventListener('pointercancel',release);
+  aim();
+ }
 </script>
 <div class="trackgrid" role="table" aria-label="Tracks" aria-rowcount={count+1} bind:this={container}>
- <div role="row" class="columns headings">
+ <div role="row" class="columns headings" bind:this={headings}>
   <span role="columnheader" class="idx">#</span><span role="columnheader">Title</span><span role="columnheader" class="artist">Artist</span><span role="columnheader" class="album">Album</span><span role="columnheader" class="source">Source</span><span role="columnheader" aria-label="Liked"></span><span role="columnheader" class="time" aria-label="Duration"><Clock3 size={16}/></span><span role="columnheader"></span>
  </div>
- <div role="rowgroup" style:height={`${count*rowHeight}px`} class="rowspace">
+ <div role="rowgroup" style:height={`${count*rowHeight}px`} class="rowspace" bind:this={space}>
  {#each rows as track, i (offset+i+'-'+track.id)}
   {const n=$derived(offset+i)}
   {const active=$derived(player.current?.id===track.id && (filter.page!=='queue'||player.index===n))}
   {const live=$derived(active&&player.playing)}
-  <div role="row" tabindex="-1" aria-rowindex={n+2} class={['columns song',{active:active,odd:n%2,chosen:selecting&&chosen.has(track.id)}]} aria-selected={selecting?chosen.has(track.id):undefined} onclickcapture={(e)=>{if(selecting){e.preventDefault();e.stopPropagation();pick(track.id)}}} style:top={`${n*rowHeight}px`} style:height={`${rowHeight}px`} oncontextmenu={(e)=>{e.preventDefault();menu(e,track)}}>
-   <span role="cell" class="idx">{#if selecting}<button title={'Select '+track.title}>{#if chosen.has(track.id)}<SquareCheck size={18}/>{:else}<Square size={18}/>{/if}</button>{:else}<button title={(live?'Pause ':'Play ')+track.title} onclick={()=>live?player.toggle():play(n)}>
+  <div role="row" tabindex="-1" aria-rowindex={n+2} class={['columns song',{active:active,odd:n%2,chosen:selecting&&chosen.has(track.id),arranging,dragged:drag?.from===n}]} onpointerdown={(e)=>grab(e,n)} aria-selected={selecting?chosen.has(track.id):undefined} onclickcapture={(e)=>{if(arranging){e.preventDefault();e.stopPropagation()}else if(selecting){e.preventDefault();e.stopPropagation();pick(track.id)}}} style:top={`${n*rowHeight}px`} style:height={`${rowHeight}px`} oncontextmenu={(e)=>{e.preventDefault();menu(e,track)}}>
+   <span role="cell" class="idx">{#if arranging}<GripVertical size={17}/>{:else if selecting}<button title={'Select '+track.title}>{#if chosen.has(track.id)}<SquareCheck size={18}/>{:else}<Square size={18}/>{/if}</button>{:else}<button title={(live?'Pause ':'Play ')+track.title} onclick={()=>live?player.toggle():play(n)}>
     {#if active}<span class={['bars',{live:live}]}><i></i><i></i><i></i><i></i></span>{:else}<span>{n+1}</span>{/if}
     {#if live}<Pause size={15} fill="currentColor"/>{:else}<Play size={15} fill="currentColor"/>{/if}
    </button>{/if}</span>
@@ -54,6 +84,7 @@
    <span role="cell"><button class="icon" title="Track options" onclick={e=>menu(e,track)}><Ellipsis size={19}/></button></span>
   </div>
  {/each}
+ {#if drag}<div class="dropline" style:top={`${drag.to*rowHeight-1}px`}></div>{/if}
  </div>
 </div>
 {#if ready&&!count}

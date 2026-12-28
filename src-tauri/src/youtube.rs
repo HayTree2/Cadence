@@ -313,7 +313,7 @@ fn attempt(exe: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn retrying(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn retrying(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
     let exe = install(dir)?;
     match attempt(&exe, args, target) {
         Ok(out) => Ok(out),
@@ -328,7 +328,7 @@ fn retrying(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> 
 
 /// Android runs the Python build bundled in the APK, so there is no binary to install.
 #[cfg(target_os = "android")]
-fn retrying(_dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn retrying(_dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
     let mut full: Vec<&str> = args.to_vec();
     full.extend(["--socket-timeout", "20", "--encoding", "utf-8", "--", target]);
     crate::ytdl::run(&full)

@@ -1,6 +1,9 @@
 // The app itself. Android loads this as a library; the desktop binary is main.rs.
 #[cfg(windows)]
 mod adblock;
+mod browse;
+mod equalizer;
+mod picture;
 mod player;
 mod scanner;
 mod ytdl;
@@ -36,11 +39,17 @@ pub fn run() {
         sql: include_str!("covers.sql"),
         kind: MigrationKind::Up,
     };
+    let years = Migration {
+        version: 4,
+        description: "Release years",
+        sql: include_str!("years.sql"),
+        kind: MigrationKind::Up,
+    };
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_sql::Builder::default()
-                .add_migrations(DB, vec![schema, numbers, covers])
+                .add_migrations(DB, vec![schema, numbers, covers, years])
                 .build(),
         );
     // Android has no yt-dlp binary; this plugin exposes the bundled Python build.
@@ -52,7 +61,7 @@ pub fn run() {
             // The session's downloaded audio never survives a restart.
             youtube::clear_audio_cache(app.handle());
             // Updates come from the public releases repository, signed with the updater key.
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -67,6 +76,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             scanner::scan,
             player::audio,
+            browse::youtube_browse,
+            equalizer::equalizer,
             youtube::youtube,
             youtube::youtube_audio,
             youtube::youtube_video,
@@ -75,7 +86,8 @@ pub fn run() {
             youtube::reset_audio_cache,
             ytdl::pick_folder,
             ytdl::sync_folders,
-            ytdl::pick_files
+            ytdl::pick_files,
+            picture::save_picture
         ])
         .build(tauri::generate_context!())
         .expect("Cadence could not start")
