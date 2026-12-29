@@ -3,6 +3,7 @@
 mod adblock;
 mod browse;
 mod equalizer;
+mod lastfm;
 mod picture;
 mod player;
 mod scanner;
@@ -56,6 +57,7 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder.plugin(ytdl::init());
     builder
+        .plugin(tauri_plugin_opener::init())
         .manage(player::Player::start())
         .setup(|app| {
             // The session's downloaded audio never survives a restart.
@@ -87,7 +89,11 @@ pub fn run() {
             ytdl::pick_folder,
             ytdl::sync_folders,
             ytdl::pick_files,
-            picture::save_picture
+            picture::save_picture,
+            lastfm::lastfm_ready,
+            lastfm::lastfm_start,
+            lastfm::lastfm_finish,
+            lastfm::lastfm_send
         ])
         .build(tauri::generate_context!())
         .expect("Cadence could not start")

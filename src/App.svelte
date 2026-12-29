@@ -20,10 +20,13 @@
  import EditDetails from './EditDetails.svelte';
  import Cards from './Cards.svelte';
  import Equalizer from './Equalizer.svelte';
+ import WhatsNew from './WhatsNew.svelte';
+ import LastFm from './LastFm.svelte';
+ import {loadLastfm,scrobble} from './scrobbler.svelte';
  import {loadEqualizer} from './sound.svelte';
  import {browse,collection,uploads,type Card,type Kind} from './browse';
  import {SlidersHorizontal,ChevronLeft as Back} from '@lucide/svelte';
- let equalizing=$state(false);
+ let equalizing=$state(false);let news=$state(false);
  // What YouTube Search is showing: cards, and the artist, album or playlist opened from them.
  type View={title:string,kind:'artist'|'album'|'playlist',image:string};
  type Shown={cards:Card[],cardKind:Kind,found:number[],view?:View};
@@ -71,7 +74,7 @@
   select(false);await refresh();notify('Details updated');
  }
  import {prepare,record,available} from './stats';
- let wrapped=$state(false),stopRecording:ReturnType<typeof record>|undefined;
+ let wrapped=$state(false),stopRecording:ReturnType<typeof record>|undefined,stopScrobbling:(()=>void)|undefined;
  const showWrapped=available();
  const navigation=[{id:'home',label:'Home',icon:LayoutGrid},{id:'local',label:'Local Library',icon:Disc3},{id:'youtube',label:'YouTube Search',icon:SquarePlay},{id:'liked',label:'Liked Songs',icon:HeartPulse}];
  type List=Playlist & {size:number;seconds:number};
@@ -119,13 +122,16 @@
    await init();await prepare();await prepareEdits();await loadEqualizer();await loadLook();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
    const first=await one<Track>('SELECT * FROM tracks ORDER BY id DESC LIMIT 1');
    await player.init(first);ready=true;stopRecording=record(player);
+   await loadLastfm();if(desktop)stopScrobbling=scrobble(player);
+   // Shown until it is closed once; a later list of features takes a new value here.
+   news=await getSetting('whatsnew')!=='1.1';
    // Songs added by an earlier version are read once more, to pick up their track numbers.
    if(desktop){
     const stale=await query<{locator:string}>("SELECT locator FROM tracks WHERE source='local' AND stamp=''");
     if(stale.length){scanning='Reading track numbers…';try{await invoke('scan',{folders:stale.map(t=>t.locator)});await refresh()}finally{scanning=''}}
    }
   })().catch(error);
-  return ()=>{void progress?.then(off=>off());stopRecording?.stop();player.reset()};
+  return ()=>{void progress?.then(off=>off());stopRecording?.stop();stopScrobbling?.();player.reset()};
  });
  // Warm the first YouTube tracks of a list the user is browsing (a saved playlist, Liked
  // Songs, All Tracks) so pressing Play starts from the session's audio cache. Debounced
@@ -335,7 +341,7 @@
   }catch(e){error(e)}finally{busy=false}
  }
  function keys(e:KeyboardEvent){
-  if(wrapped||editing||equalizing)return;
+  if(wrapped||editing||equalizing||news)return;
   if(e.key==='Escape'){menu='';navOpen=appearance=false;return}
   if(dialog.open||menu||cropping)return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search.focus();return}
@@ -467,6 +473,7 @@
 </div>
 <Transport {player} {like} {toggle} showEqualizer={()=>equalizing=true} queue={page==='queue'} showQueue={()=>page==='queue'&&cursor?back(-1):go('queue')}/>
 {#if menu}<ContextMenu head={menuHead()} quick={quick()} items={entries()} x={mx} y={my} close={()=>menu=''}/>{/if}
+{#if news}<WhatsNew close={()=>{news=false;setting('whatsnew','1.1').catch(error)}}/>{/if}
 {#if equalizing}<Equalizer fail={error} close={()=>equalizing=false}/>{/if}
 {#if editing}<EditDetails tracks={editing} fail={error} done={changed=>void edited(changed).catch(error)}/>{/if}
 <input type="file" accept="image/*" hidden bind:this={picker} onchange={upload}/>
@@ -477,6 +484,7 @@
   {#if mode==='Settings'}
    <label>YouTube Data API v3 key<input type="password" autocomplete="off" bind:value={draft} placeholder="Optional API key"/></label>
    <p>Optional in the desktop app: used only if keyless search fails. Stored locally in SQLite. Official embeds may show ads.</p>
+   <LastFm/>
    <button class="textbutton" type="button" onclick={()=>{dialog.close();appearance=true}}><Palette size={15}/>Appearance</button>
    {#if folders.length}<strong>Music folders</strong>{#each folders as folder}<p class="cut" title={folder}>{folder}</p>{/each}{/if}
    {#if samples}<button class="textbutton" type="button" onclick={()=>mode='Remove samples'}><Trash2 size={15}/>Remove sample library</button>{/if}

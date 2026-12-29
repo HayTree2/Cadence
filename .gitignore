@@ -15,3 +15,5 @@ apk-pack/
 *.aab
 *.zip
 /test.jpg
+
+src-tauri/lastfm.keys

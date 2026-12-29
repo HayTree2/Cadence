@@ -60,3 +60,7 @@ powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 1.2.0 -Notes
 Cadence is not affiliated with or endorsed by YouTube.
 
 DM me for any suggestions or bugs.
+
+## Last.fm
+
+Scrobbling is built in when `src-tauri/lastfm.keys` holds your own `key=` and `secret=` lines. The file is never committed.
