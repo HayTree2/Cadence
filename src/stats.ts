@@ -1,4 +1,4 @@
-// Listening history for Wrapped. It stays in this device's library database and is never sent anywhere.
+// Listening history for Wrapped and the Home page's weekly favourites. It stays in this device's library database and is never sent anywhere.
 import {db,query,art,type Track} from './library';
 import {credit,billing,artists as knownArtists,plain} from './credit';
 import type {Playback} from './playback.svelte';
@@ -40,8 +40,8 @@ export function record(player:Playback){
   // A new song, or the same one starting over, is a new play.
   if(next!==key||(at<3&&moved<-10)){save();key=next;track=t;row=0;seconds=saved=0;started=now;return}
   track=t;
-  const {from,to}=range();
-  if(!player.playing||moved<=0||moved>passed+1.5||now<from||now>=to)return;
+  // Every day is kept for the weekly favourites; Wrapped picks out its own dates when it is made.
+  if(!player.playing||moved<=0||moved>passed+1.5)return;
   if(!seconds)started=now;
   seconds+=Math.min(moved,passed+.5);
   if(seconds-saved>=10)save();
@@ -55,8 +55,8 @@ type Row={source:string,locator:string,title:string,artist:string,album:string,a
 export type Entry={name:string,detail:string,art:string,plays:number,seconds:number};
 export type Summary={year:number,minutes:number,songs:Entry[],artists:Entry[],albums:Entry[]};
 
-export async function summary():Promise<Summary>{
- const {year,from,to}=range();
+export async function summary(window?:{from:number,to:number}):Promise<Summary>{
+ const {year,...wrapped}=range(),{from,to}=window??wrapped;
  const rows=await query<Row>('SELECT p.source,p.locator,p.title,p.artist,p.album,p.art,p.seconds,t.duration length,e.title myTitle,e.artist myArtist,e.album myAlbum,e.art myArt FROM plays p LEFT JOIN tracks t ON t.source=p.source AND t.locator=p.locator LEFT JOIN edits e ON e.source=p.source AND e.locator=p.locator WHERE p.at>=? AND p.at<? ORDER BY p.at',[from,to]);
  const untagged=await query<{title:string}>("SELECT title FROM tracks WHERE source!='youtube' AND artist='Unknown artist'");
  const files=await query<{artist:string}>("SELECT DISTINCT artist FROM tracks WHERE source!='youtube'");

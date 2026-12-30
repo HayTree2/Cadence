@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { byId, db, setting, getSetting, desktop, android, type Track } from './library';
+import { byId, db, setting, getSetting, desktop, type Track } from './library';
 import { loadAPI } from './youtube';
 import {attachWebAudio,detachWebAudio,resumeWebAudio} from './webaudio';
 
@@ -11,10 +11,10 @@ const native=(action:AudioAction,value?:number,id?:number,path?:string)=>invoke<
 // uses the official embed there. Everywhere else (Linux, Android, browser preview) it
 // plays a muted yt-dlp video stream in step with the audio instead, which has no ads.
 const embedPlayer=!desktop||/Windows/i.test(navigator.userAgent);
-// Desktop builds play a cached YouTube song through the native player (rodio), the same
-// way local files are played: WebKitGTK on Linux can't reliably play the m4a blob in an
-// <audio> element. Android keeps the <audio>+blob path (verified there).
-const nativeYouTube=desktop&&!android;
+// Native builds play a cached YouTube song through rodio, the same way local files
+// are played. This also avoids WebView audio interruptions when Android is backgrounded.
+// The WebView <audio> path below remains a fallback if native playback is unavailable.
+const nativeYouTube=desktop;
 
 // Keep only track IDs in the queue. Navigation away from the originating view
 // never changes which songs are up next. Serialize native loads and stops.
@@ -191,10 +191,10 @@ export class Playback {
    if(t.id>0)void db.execute('UPDATE tracks SET title=?,artist=?,duration=? WHERE id=?',[t.title,t.artist,d,t.id]).then(this.refresh);
   }
  }
- // Normal YouTube playback: yt-dlp resolves a direct audio stream and a plain <audio>
- // element plays it. No player, no ads. Stream URLs expire, so one failed load is
- // re-resolved (fresh) and resumes where it left off. If resolution itself fails, fall
- // back to the official embed so the track can still play.
+ // Normal YouTube playback: yt-dlp resolves and caches the audio for the native player,
+ // with a plain <audio> element as fallback. No YouTube player, no ads. Stream URLs expire,
+ // so one failed load is re-resolved (fresh) and resumes where it left off. If resolution
+ // itself fails, fall back to the official embed so the track can still play.
  private async youtubeAudio(t:Track,token:number,fresh=false,resume=0,attempt=0){
   const started=performance.now();
   let info:Stream;
@@ -212,8 +212,8 @@ export class Playback {
   if(token!==this.session)return;
   this.adopt(t,info.title,info.artist,info.duration);if(t.duration>0)this.duration=t.duration;
   if(nativeYouTube){
-   // Desktop: play the session's downloaded file through the native player. If the
-   // cache or the player fails, fall through to the WebView <audio> path below.
+   // Play the session's downloaded file through the native player. If the cache
+   // or the player fails, fall through to the WebView <audio> path below.
    let path:string|undefined;
    try{path=await invoke<string>('youtube_cached_file',{id:t.locator})}
    catch(e){console.warn(`[yt] ${t.locator} session cache unavailable, streaming instead: ${String(e).slice(0,140)}`)}
@@ -315,8 +315,8 @@ export class Playback {
   this.dropVid();
   this.videoHost?.replaceChildren();
  }
- // Tracks the native player's progress (local files and cached YouTube songs on
- // desktop) and mirrors it onto the synced video element when the video view is open.
+ // Tracks the native player's progress (local files and cached YouTube songs) and
+ // mirrors it onto the synced video element when the video view is open.
  private pollNative(t:Track,token:number,onSound?:()=>void){
   clearInterval(this.poll);let pending=false;
   this.poll=window.setInterval(async()=>{
@@ -389,7 +389,7 @@ export class Playback {
   const s=Math.max(0,Math.min(this.duration||t.duration||0,pos??this.position));
   this.position=s;
   if(a){a.currentTime=s;if(this.playing){resumeWebAudio();void a.play().catch(e=>{this.playing=false;this.notify(String(e))})}else a.pause();return}
-  // Desktop native audio was paused while the embed ran: seek back to where the
+  // Native audio was paused while the embed ran: seek back to where the
   // embed left off and carry on with the ad-free player.
   this.enqueue(async()=>{await native('seek',s);if(this.playing)await native('play');else await native('pause')});
   this.pollNative(t,this.session);
@@ -407,7 +407,7 @@ export class Playback {
   if(token!==this.session||(!this._expanded&&!hidden)||this.current!==t||this.yt||!this.videoHost)return;
   const wasPlaying=this.playing,own=this.own;
   this.media?.pause();
-  // On desktop the ad-free song runs in the native player; hold it while the embed
+  // The ad-free song runs in the native player; hold it while the embed
   // (video + maybe ads) plays, and pick it up again when the view is closed.
   this.revision++;
   if(this.nativeLoaded)this.enqueue(async()=>{await native('pause')});

@@ -43,7 +43,7 @@ async function flush(){
 }
 
 // The names to send: your own edits first, then the artist worked out from a video title.
-async function names(t:Track){
+export async function names(t:Track){
  const edit=await one<{title:string|null,artist:string|null,album:string|null}>('SELECT title,artist,album FROM edits WHERE source=? AND locator=?',[t.source,t.locator]);
  let read={song:t.title,artist:t.artist};
  if(t.source==='youtube'){

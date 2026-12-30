@@ -1,12 +1,27 @@
 <script lang="ts">
- import { Play,Pause,Shuffle,Repeat,Repeat1,SkipForward,SkipBack,Volume2,VolumeX,Heart,ListMusic,Maximize2,Minimize2,SlidersHorizontal,Music2,ChevronDown,Youtube } from '@lucide/svelte';
+ import { Play,Pause,Shuffle,Repeat,Repeat1,SkipForward,SkipBack,Volume2,VolumeX,Heart,ListMusic,Maximize2,Minimize2,SlidersHorizontal,MicVocal,Music2,ChevronDown,Youtube } from '@lucide/svelte';
  import { art,largeArt,time,type Track } from './library';
  import type {Playback} from './playback.svelte';
  import {look,imageURL} from './look.svelte';
+ import Lyrics from './Lyrics.svelte';
+ import {lyrics,loadLyrics} from './songtext.svelte';
+ import {desktop} from './library';
  let {player:p, like, queue, toggle, showQueue, showEqualizer}:{showEqualizer:()=>void;player:Playback;like:(track:Track)=>void;queue:boolean;toggle:()=>void;showQueue:()=>void}=$props();
  let track=$derived(p.current);
  let video=$derived(track?.source==='youtube');
  let focus=$state(false);
+ // The song screen is what lyrics are shown on; leaving it closes them.
+ let staged=$derived(!!track&&(video?p.expanded:focus));
+ let reading=$derived(lyrics.open&&staged);
+ // Set when the lyrics button was what opened the song screen, so closing them goes straight back.
+ let direct=false;
+ function closeLyrics(){lyrics.open=false;if(direct){direct=false;focus=false;p.expanded=false}}
+ $effect(()=>{if(!focus&&!p.expanded){direct=false;lyrics.open=false}});
+ function toggleLyrics(){
+  if(reading){closeLyrics();return}
+  direct=!staged;lyrics.open=true;if(video)p.expanded=true;else focus=true;
+ }
+ $effect(()=>{if(desktop)void loadLyrics().catch(()=>{})});
  // Behind the song screen: the wallpaper if there is one, otherwise the song's own picture.
  let wall=$derived(imageURL(look.image)||(track&&art(track))||'');
  let scrub=$state<number|null>(null);
@@ -33,6 +48,10 @@
   <h2>{track.title}</h2><p>{track.artist} • {track.album}</p>
  </div>
 {/if}
+{#if reading&&track}
+ <Lyrics player={p} {track} {wall}/>
+ <button class="icon closelyrics" title="Hide lyrics" onclick={closeLyrics}><ChevronDown size={28}/></button>
+{/if}
 <footer class={{stage:video?p.expanded:focus&&!!track}}>
  <div class="now">
   <button class="nowinfo" title="Now playing" disabled={!track} onclick={()=>video?p.expanded=!p.expanded:focus=!focus}>
@@ -55,6 +74,7 @@
   </div>
  </div>
  <div class="utilities">
+  {#if desktop}<button class={['icon',{enabled:reading}]} aria-pressed={reading} title="Lyrics" disabled={!track} onclick={toggleLyrics}><MicVocal size={20}/></button>{/if}
   <button class="icon" title="Equalizer" onclick={showEqualizer}><SlidersHorizontal size={20}/></button>
   <button class={['icon',{enabled:queue}]} title="Queue" onclick={()=>{focus=false;showQueue()}}><ListMusic size={21}/></button>
   <button class="icon volume" title={p.volume?'Mute':'Unmute'} onclick={()=>p.mute()}>{#if p.volume}<Volume2 size={21}/>{:else}<VolumeX size={21}/>{/if}</button>

@@ -52,10 +52,11 @@ edge nodes reject for Chrome's open-ended range request, which WebView surfaces 
 
 ## How playback works on Android
 
-- Audio streams straight from yt-dlp into an `<audio>` element; no YouTube player
-  runs, so no ads. Session cache: each song's audio is downloaded once per run into
-  `<cache>/audio/<id>.m4a` (bounded-range HTTP GET from Rust, so the flaky open-range
-  edge nodes don't matter) and played as a blob. The cache is wiped at process start,
+- Audio is resolved by yt-dlp and played through the native rodio player, like local
+  files; no YouTube player runs, so no ads. Session cache: each song's audio is downloaded
+  once per run into `<cache>/audio/<id>.m4a` (bounded-range HTTP GET from Rust, so the
+  flaky open-range edge nodes don't matter) and played from that file. The WebView
+  `<audio>`+blob path remains a fallback if caching or native playback fails. The cache is wiped at process start,
   on normal exit and whenever the page reloads (`reset_audio_cache` from
   `Playback.init`), and capped at 40 songs (least recently used evicted). Only the
   tiny `streams.json` URL cache outlives a restart. yt-dlp is asked for the `visionos` client directly (`FAST_CLIENT`
@@ -70,9 +71,10 @@ edge nodes reject for Chrome's open-ended range request, which WebView surfaces 
   Measured on the emulator: cold tap ~4 s resolve + ~1–2 s download + local start;
   playlist Play / Next / replay start in under a second. The plugin also warms
   yt-dlp at launch and lets yt-dlp cache its player code (`--cache-dir`).
-- Playback resilience: if `play()` is refused because the tap's activation expired
-  while resolving, the track stays loaded and Play just retries; a stalled stream is
-  logged with its media state and nudged/re-resolved; a URL rejected by its edge node
+- Playback resilience: the native player avoids WebView audio interruptions during app
+  switches. In the `<audio>` fallback, if `play()` is refused because the tap's activation
+  expired while resolving, the track stays loaded and Play just retries; a stalled stream
+  is logged with its media state and nudged/re-resolved; a URL rejected by its edge node
   (403 shows up as a format error) is re-resolved up to twice.
 - Opening the video view resolves a video-only stream and plays it as a muted
   `<video>` kept in step with the audio (no ads). If that fails it falls back to

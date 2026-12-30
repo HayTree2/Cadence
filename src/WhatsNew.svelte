@@ -1,23 +1,22 @@
 <script lang="ts">
  import {onMount} from 'svelte';
- import {X,Sparkles,Pencil,SquarePlay,SlidersHorizontal,ArrowUpDown,Palette,Radio} from '@lucide/svelte';
+ import {X,MicVocal,CalendarDays,ArrowLeftRight,Music2,BellRing,Palette} from '@lucide/svelte';
  let {close}:{close:()=>void}=$props();
  let box:HTMLDialogElement;
  const items=[
-  [Sparkles,'Wrapped','Records from January 1. Opens December 6.'],
-  [Pencil,'Edit details',"Change a song's name, artists, year or picture."],
-  [SquarePlay,'Albums and artists','Search them on YouTube and open artist pages.'],
-  [SlidersHorizontal,'Equalizer','Open it from the player bar.'],
-  [ArrowUpDown,'Playlists','Drag to re-arrange, see total time, sort by year.'],
-  [Radio,'Last.fm','Connect it in Settings to scrobble what you play.'],
-  [Palette,'New look','Better light mode, new icons and headers.'],
+  [MicVocal,'Lyrics','Open them with the mic button.'],
+  [CalendarDays,'Your Week','Your top artist, song and album on Home.'],
+  [ArrowLeftRight,'Switching apps','On Android, YouTube music no longer cuts out.'],
+  [Music2,'Music controls','On Android, play, pause and skip from your notifications.'],
+  [BellRing,'Update notice','Android tells you when a new version is out.'],
+  [Palette,'UI updates','A new look around the app.'],
  ] as const;
  onMount(()=>box.showModal());
 </script>
 <dialog class="whatsnew" bind:this={box} aria-label="What's new" onclose={close}>
  <form method="dialog">
   <h2>What's new<button class="icon" title="Close"><X size={21}/></button></h2>
-  <small>Cadence 1.1</small>
+  <small>Cadence 1.2</small>
   <ul>{#each items as [Icon,title,text] (title)}<li><Icon size={20}/><div><strong>{title}</strong><span>{text}</span></div></li>{/each}</ul>
   <button class="done">Got it</button>
  </form>

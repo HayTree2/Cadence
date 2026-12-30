@@ -98,3 +98,9 @@ pub async fn sync_folders() -> Result<Vec<String>, String> {
 pub async fn pick_files() -> Result<Vec<String>, String> {
     call::<FilesReply>("pickFiles", Empty {}).map(|r| r.files)
 }
+
+/// Shows what is playing in Android's media controls.
+#[tauri::command]
+pub async fn now_playing(info: serde_json::Value) -> Result<(), String> {
+    call::<serde_json::Value>("nowPlaying", info).map(|_| ())
+}

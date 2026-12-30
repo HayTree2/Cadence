@@ -608,7 +608,7 @@ fn ensure_cached(app: &AppHandle, id: &str, started: Instant) -> Result<PathBuf,
 }
 
 /// Path of the song's copy in the session audio cache (downloaded on first use), for
-/// players that read the file directly (the native desktop player).
+/// the native player to read directly.
 #[tauri::command]
 pub async fn youtube_cached_file(app: AppHandle, id: String) -> Result<String, String> {
     if !valid_id(&id) {
@@ -621,8 +621,8 @@ pub async fn youtube_cached_file(app: AppHandle, id: String) -> Result<String, S
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Same cache, but hands the bytes to the frontend, which plays them as a blob
-/// (used on Android, where the native player is reserved for the local library).
+/// Same cache, but hands the bytes to the frontend for the WebView blob fallback.
+/// Calling this also warms the file used by the native player.
 #[tauri::command]
 pub async fn youtube_cached_audio(
     app: AppHandle,

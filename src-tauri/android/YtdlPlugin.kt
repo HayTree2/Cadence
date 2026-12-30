@@ -26,6 +26,17 @@ class RunArgs {
     lateinit var args: Array<String>
 }
 
+@InvokeArg
+class NowArgs {
+    var active: Boolean = false
+    var title: String = ""
+    var artist: String = ""
+    var art: String = ""
+    var playing: Boolean = false
+    var position: Double = 0.0
+    var duration: Double = 0.0
+}
+
 /**
  * The app's Android bridge (src-tauri/src/ytdl.rs), covering two things:
  *
@@ -49,6 +60,7 @@ class YtdlPlugin(private val activity: Activity) : Plugin(activity) {
 
     override fun load(webView: WebView) {
         super.load(webView)
+        MediaService.web = webView
         val app = activity.application
         Thread {
             synchronized(lock) {
@@ -70,6 +82,18 @@ class YtdlPlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
         }.start()
+    }
+
+    // ---- System media controls ----------------------------------------------------
+
+    @Command
+    fun nowPlaying(invoke: Invoke) {
+        val a = invoke.parseArgs(NowArgs::class.java)
+        MediaService.show(
+            activity,
+            if (a.active) Now(a.title, a.artist, a.art, a.playing, (a.position * 1000).toLong(), (a.duration * 1000).toLong()) else null
+        )
+        invoke.resolve()
     }
 
     // ---- yt-dlp ------------------------------------------------------------------

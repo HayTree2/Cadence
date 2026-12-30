@@ -14,3 +14,7 @@ footer{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(
 footer.stage{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(860px,calc(100% - 32px));grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:10px 18px;padding:16px 22px;border:1px solid rgb(var(--tint) / .12);border-radius:24px;backdrop-filter:blur(22px);background:color-mix(in srgb,var(--bar-bg) 62%,transparent)}
 footer.stage .transport{grid-area:1 / 1 / 2 / 3;max-width:none}
 @media(max-width:759px){footer.stage{padding:10px 14px;bottom:10px}}
+.closelyrics{position:fixed;top:calc(var(--title) + 14px);left:24px;z-index:9;color:#fff}
+.closelyrics{color:#fff!important}
+/* On a phone the video sits in the middle of the screen, with the hide arrow under it. */
+@media(max-width:759px){.dock{padding-top:calc(var(--player) + 76px)}.dock .videohost{margin-top:46px}}

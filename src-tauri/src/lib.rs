@@ -4,6 +4,8 @@ mod adblock;
 mod browse;
 mod equalizer;
 mod lastfm;
+mod lyrics;
+mod newer;
 mod picture;
 mod player;
 mod scanner;
@@ -89,11 +91,15 @@ pub fn run() {
             ytdl::pick_folder,
             ytdl::sync_folders,
             ytdl::pick_files,
+            ytdl::now_playing,
             picture::save_picture,
             lastfm::lastfm_ready,
             lastfm::lastfm_start,
             lastfm::lastfm_finish,
-            lastfm::lastfm_send
+            lastfm::lastfm_send,
+            lyrics::lyrics,
+            newer::newer_version,
+            newer::download_update
         ])
         .build(tauri::generate_context!())
         .expect("Cadence could not start")
