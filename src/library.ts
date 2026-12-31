@@ -2,6 +2,8 @@ import Database from '@tauri-apps/plugin-sql';
 import {convertFileSrc,isTauri} from '@tauri-apps/api/core';
 import {SvelteSet} from 'svelte/reactivity';
 export const desktop=isTauri();
+// The Windows engine (native/) can do more than the one the other systems use; see native/src/bridge.js.
+export const engine='cadenceEngine' in window;
 // Android picks folders and files through the system Storage Access Framework and
 // mirrors them into app storage; see src-tauri/android/YtdlPlugin.kt.
 export const android=desktop&&/Android/i.test(navigator.userAgent);

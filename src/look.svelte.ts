@@ -3,8 +3,10 @@ import {drop} from './media.svelte';
 
 export const accents=['#e06c75','#c2f970','#7b9cff','#a98bfa','#55b6f5','#5fd3a0','#e9a864','#ee8fb6','#55c8c4','#c9c9c9'];
 export const effects=['None','Blossoms','Fireflies','Stars'] as const;
-const defaults={image:'',darken:35,blur:0,sideOpacity:100,sideBlur:0,barOpacity:100,headOpacity:55,pageOpacity:80,video:'',bannerFade:65,bannerFit:'cover' as 'cover'|'contain'|'fill',scheme:'dark' as 'dark'|'light',accent:accents[0],effect:'None' as typeof effects[number],strength:60};
+const defaults={image:'',darken:35,blur:0,sideOpacity:100,sideBlur:0,barOpacity:100,headOpacity:55,pageOpacity:80,video:'',bannerFade:65,bannerFit:'cover' as 'cover'|'contain'|'fill',scheme:'dark' as 'dark'|'light',accent:accents[0],follow:false,effect:'None' as typeof effects[number],strength:60};
 export const look=$state({...defaults});
+/** The colour taken from the playing song's cover, while the accent follows it. */
+export const tint=$state({color:''});
 // The background is a picture from this PC, kept in the library database. Nothing else is accepted.
 export function imageURL(value:string){return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)?value:''}
 // Shrunk to screen size on the way in, so a large photo does not sit in memory.
@@ -29,7 +31,7 @@ export function applyLook(){
  root.dataset.scheme=look.scheme;
  root.toggleAttribute('data-image',!!(look.video||imageURL(look.image)));
  root.style.setProperty('--page-alpha',`${look.pageOpacity}%`);
- root.style.setProperty('--accent',look.accent);
+ root.style.setProperty('--accent',look.follow&&tint.color||look.accent);
  root.style.setProperty('--side-alpha',`${look.sideOpacity}%`);
  root.style.setProperty('--side-blur',`${look.sideBlur}px`);
  root.style.setProperty('--bar-alpha',`${look.barOpacity}%`);

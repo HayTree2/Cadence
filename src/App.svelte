@@ -1,15 +1,16 @@
 <script lang="ts">
  import {onMount,tick,untrack} from 'svelte';
- import {ArrowUpDown,Clapperboard,Gift,House,LibraryBig,Youtube,Heart,Plus,Settings,Search,FolderPlus,ChevronLeft,ChevronRight,ChevronDown,Play,Pause,Shuffle,Music2,ArrowDownWideNarrow,ListMusic,ListPlus,ListStart,Trash2,X,Ellipsis,RefreshCcw,Pencil,Palette,Pin,PinOff,CircleCheck,Link,ListEnd,ArrowLeft,ImagePlus,ImageOff,Upload,ListChecks,SlidersHorizontal} from '@lucide/svelte';
+ import {ArrowUpDown,Clapperboard,Gift,House,LibraryBig,Youtube,Radio,Heart,Plus,Settings,Search,FolderPlus,ChevronLeft,ChevronRight,ChevronDown,Play,Pause,Shuffle,Music2,ArrowDownWideNarrow,ListMusic,ListPlus,ListStart,Trash2,X,Ellipsis,RefreshCcw,Pencil,Palette,Pin,PinOff,CircleCheck,Link,ListEnd,ArrowLeft,ImagePlus,ImageOff,Upload,ListChecks,SlidersHorizontal} from '@lucide/svelte';
  import {invoke} from '@tauri-apps/api/core';
  import {listen} from '@tauri-apps/api/event';
  import {open} from '@tauri-apps/plugin-dialog';
- import {db,desktop,android,query,one,init,getSetting,setting,ids,addTo,create,put,preview,drafted,removeSamples,albumOrder,art,type Track,type Filter,type Playlist} from './library';
+ import {db,desktop,android,engine,query,one,init,getSetting,setting,ids,addTo,create,put,preview,drafted,removeSamples,albumOrder,art,type Track,type Filter,type Playlist} from './library';
  import {lookup,parseLink} from './youtube';
  import {Playback} from './playback.svelte';
  import Tracks from './Tracks.svelte';
  import Transport from './Transport.svelte';
  import Tabs from './Tabs.svelte';
+ import Streaming from './Streaming.svelte';
  import {phone} from './gestures';
  import {onBackButtonPress} from '@tauri-apps/api/app';
  import Appearance from './Appearance.svelte';
@@ -19,7 +20,11 @@
  import {flip} from 'svelte/animate';
  import {calm,enter,pop,slideFrom} from './motion';
  import Updater from './Updater.svelte';
- import {look,imageURL,loadLook,applyLook} from './look.svelte';
+ import {look,tint,imageURL,loadLook,applyLook} from './look.svelte';
+ import {coverColor} from './tint';
+ import Discord from './Discord.svelte';
+ import {discord,loadDiscord,showOnDiscord} from './presence.svelte';
+ import {importList,outside} from './importer';
  import Cropper from './Cropper.svelte';
  import Wrapped from './Wrapped.svelte';
  import EditDetails from './EditDetails.svelte';
@@ -33,7 +38,9 @@
  import {nowPlaying} from './nowplaying.svelte';
  import {loadEqualizer,tempo,altered} from './sound.svelte';
  import {browse,collection,uploads,type Card,type Kind} from './browse';
- let equalizing=$state(false);let news=$state(false);
+ let equalizing=$state(false);let news=$state(false);let onboard=$state(false);
+ function dismissStreaming(){onboard=false;void setting('streaming-onboarded','1').catch(error)}
+ function openFromStreaming(id:string){dismissStreaming();go(id)}
  // What YouTube Search is showing: cards, and the artist, album or playlist opened from them.
  type View={title:string,kind:'artist'|'album'|'playlist',image:string};
  type Shown={cards:Card[],cardKind:Kind,found:number[],view?:View};
@@ -82,10 +89,10 @@
  }
  import {prepare,record,available} from './stats';
  import Week from './Week.svelte';
- let wrapped=$state(false),stopRecording:ReturnType<typeof record>|undefined,stopScrobbling:(()=>void)|undefined;
+ let wrapped=$state(false),stopRecording:ReturnType<typeof record>|undefined,stopScrobbling:(()=>void)|undefined,stopDiscord:(()=>void)|undefined;
  let stopMedia:(()=>void)|undefined;
  const showWrapped=available();
- const navigation=[{id:'home',label:'Home',tab:'Home',icon:House},{id:'local',label:'Local Library',tab:'Library',icon:LibraryBig},{id:'youtube',label:'YouTube Search',tab:'YouTube',icon:Youtube},{id:'liked',label:'Liked Songs',tab:'Liked',icon:Heart}];
+ const navigation=[{id:'home',label:'Home',tab:'Home',icon:House},{id:'local',label:'Local Library',tab:'Library',icon:LibraryBig},{id:'youtube',label:'YouTube Search',tab:'YouTube',icon:Youtube},{id:'streaming',label:'Streaming',tab:'Streaming',icon:Radio},{id:'liked',label:'Liked Songs',tab:'Liked',icon:Heart}];
  type List=Playlist & {size:number;seconds:number};
  type Progress={found:number;unchanged:number;skipped:number};
  let lists=$state.raw<List[]>([]),folders=$state.raw<string[]>([]),ready=$state(false),version=$state(0),count=$state(0),total=$state(0);
@@ -100,6 +107,12 @@
  let selecting=$state(false),chosen=$state.raw(new Set<number>());
  const player=new Playback(notify,()=>version++);
  $effect(applyLook);
+ // The accent follows the cover, when asked to. A song without one gets the chosen colour back.
+ $effect(()=>{
+  const cover=look.follow&&player.current?art(player.current):'';let stale=false;
+  if(cover)void coverColor(cover).then(color=>{if(!stale)tint.color=color});else tint.color='';
+  return ()=>{stale=true};
+ });
  $effect(()=>player.retune(tempo(),altered()));
  const picture=$derived(imageURL(look.image));
  let connectHeight=$state(0),headHeight=$state(0);
@@ -122,7 +135,7 @@
  const sorted=$derived([...lists].sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id))));
  // Up to three featured playlists, filled from the left.
  const shown=$derived(Array.from({length:Math.min(3,sorted.length)},(_,i)=>sorted[(slide+i)%sorted.length]));
- const heading=$derived(list?.name||({home:'All Tracks',liked:'Liked Songs',queue:'Play Queue',local:'Local Library',youtube:'YouTube Search'}[page]??'All Tracks'));
+ const heading=$derived(list?.name||({home:'All Tracks',liked:'Liked Songs',queue:'Play Queue',local:'Local Library',youtube:'YouTube Search',streaming:'Streaming'}[page]??'All Tracks'));
  const filter:Filter=$derived({page,text,source,sort,found});
  function notify(msg:string){toast=msg;clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast='',4800)}
  function error(e:unknown){notify(e instanceof Error?e.message:String(e))}
@@ -137,16 +150,18 @@
    await init();await prepare();await prepareEdits();await prepareBanners();await loadEqualizer();await loadLook();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
    const first=await one<Track>('SELECT * FROM tracks ORDER BY id DESC LIMIT 1');
    await player.init(first);ready=true;stopRecording=record(player);
-   await loadLastfm();if(desktop)stopScrobbling=scrobble(player);if(android)stopMedia=nowPlaying(player);
+   await loadLastfm();if(desktop)stopScrobbling=scrobble(player);await loadDiscord();stopDiscord=showOnDiscord(player);if(android)stopMedia=nowPlaying(player);
    // Shown until it is closed once; a later list of features takes a new value here.
    news=await getSetting('whatsnew')!=='1.2';
+   // First launch opens on the streaming sign-in page until it is skipped or finished once.
+   onboard=await getSetting('streaming-onboarded')!=='1';
    // Songs added by an earlier version are read once more, to pick up their track numbers.
    if(desktop){
     const stale=await query<{locator:string}>("SELECT locator FROM tracks WHERE source='local' AND stamp=''");
     if(stale.length){scanning='Reading track numbers…';try{await invoke('scan',{folders:stale.map(t=>t.locator)});await refresh()}finally{scanning=''}}
    }
   })().catch(error);
-  return ()=>{void progress?.then(off=>off());void returns?.then(off=>off.unregister());stopRecording?.stop();stopScrobbling?.();stopMedia?.();player.reset()};
+  return ()=>{void progress?.then(off=>off());void returns?.then(off=>off.unregister());stopRecording?.stop();stopScrobbling?.();stopDiscord?.();stopMedia?.();player.reset()};
  });
  // Warm the first YouTube tracks of a list the user is browsing (a saved playlist, Liked
  // Songs, All Tracks) so pressing Play starts from the session's audio cache. Debounced
@@ -185,7 +200,7 @@
  function backButton(){
   const open=[...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1);
   const shut=document.querySelector<HTMLElement>('.closelyrics')??document.querySelector<HTMLElement>('.focusview>.icon,.dock.open [title="Hide video"]');
-  if(open)open.close();else if(menu)menu='';else if(wrapped)wrapped=false;else if(shut)shut.click();
+  if(open)open.close();else if(onboard)dismissStreaming();else if(menu)menu='';else if(wrapped)wrapped=false;else if(shut)shut.click();
   else if(appearance)appearance=false;else if(navOpen)navOpen=false;else if(selecting)select(false);else if(arranging)arranging=0;
   else if(page==='youtube'&&trail.length)backResult();else if(cursor)back(-1);else void invoke('to_back').catch(error);
  }
@@ -378,9 +393,28 @@
    await db.execute("DELETE FROM tracks WHERE source='local' AND locator IN (SELECT value FROM json_each(?))",[JSON.stringify([...await hidden()])]);await refresh();go('local');notify(`${stats.found} added or updated, ${stats.unchanged} unchanged, ${stats.skipped} skipped`);
   }catch(e){error(e)}finally{scanning=''}
  }
+ // A list from another service: its songs are looked for on YouTube, a few at a time, and saved as they are found.
+ let finding=$state(''),halt=false;
+ async function bring(link:string){
+  finding='Reading the list…';halt=false;
+  try{
+   let playlist=0;
+   const {title,found,missed,cut}=await importList(link,{
+    stopped:()=>halt,
+    step:async(title,tracks,done,all)=>{
+     if(tracks.length){playlist||=await create(title);for(const t of tracks)await addTo(playlist,(await put(t)).id);await refresh()}
+     finding=`Finding ${done} of ${all}`;
+    },
+   });
+   if(!playlist){notify('None of these songs were found on YouTube.');return}
+   ytQuery='';if(page==='youtube')go(String(playlist));
+   notify(`${found} added to ${title}${missed?`, ${missed} not found`:''}${cut?'. Spotify only shows the first 100 songs of a list':''}`);
+  }finally{finding=''}
+ }
  async function youtube(){
   const q=ytQuery.trim();if(!q||busy)return;busy=true;
   try{
+   if(outside(q)){await bring(q);return}
    if(ytKind!=='songs'&&desktop&&!parseLink(q)){
     const cards=await browse(ytKind,q);if(!cards.length){notify(`No ${ytKind} found.`);return}
     trail=[];show({cards,cardKind:ytKind,found:[]});go('youtube');return;
@@ -412,6 +446,7 @@
 <!-- Only Windows gets its own caption buttons. Linux keeps the system title bar, and a phone needs none.
      Both desktops offer updates; a phone installs them by hand. -->
 {#if desktop&&/Windows/i.test(navigator.userAgent)}<Titlebar/>{/if}
+{#if onboard}<Streaming onboard refresh={refresh} close={dismissStreaming} go={openFromStreaming}/>{/if}
 {#if desktop}<Updater/>{/if}
 {#if look.video}<div class="backdrop" aria-hidden="true"><div style:filter={look.blur?`blur(${look.blur}px)`:'none'} style:inset={`-${look.blur*2}px`}><Moving file={look.video}/></div><i style:opacity={look.scheme==='light'?0:look.darken/100}></i></div>
 {:else if picture}<div class="backdrop" aria-hidden="true"><div style:background-image={`url("${picture}")`} style:filter={look.blur?`blur(${look.blur}px)`:'none'} style:inset={`-${look.blur*2}px`}></div><i style:opacity={look.scheme==='light'?0:look.darken/100}></i></div>{/if}
@@ -453,6 +488,9 @@
   <button class="folder" title="Add folder" disabled={!!scanning} onclick={()=>scan()}><FolderPlus size={18}/><span aria-live="polite">{scanning||'Add folder'}</span></button>
  </header>
  <main bind:this={pane} style:--stick={page==='youtube'?`${connectHeight}px`:headed?`${headHeight}px`:'0px'} bind:clientHeight={height} onscroll={(e)=>{scroll=e.currentTarget.scrollTop;if(Math.abs(scroll-openedAt)>4)menu=''}}>
+  {#if page==='streaming'}
+   <Streaming refresh={refresh} close={dismissStreaming} go={openFromStreaming}/>
+  {:else}
   {#if page==='home'&&!text&&sorted.length}
    <section class="featured" aria-label="Featured playlists">
     {#each shown as mix,i (mix.id)}
@@ -489,7 +527,7 @@
   {#if page==='youtube'}
    <section class={['connect',{raised:scroll>0}]} bind:offsetHeight={connectHeight}><h2>YouTube Search</h2>
     {#if desktop}<div class="group kinds" role="group" aria-label="Search for">{#each ['songs','albums','artists','playlists'] as kind (kind)}<button aria-pressed={ytKind===kind} onclick={()=>ytKind=kind as Kind}>{kind[0].toUpperCase()+kind.slice(1)}</button>{/each}</div>{/if}
-    <form onsubmit={e=>{e.preventDefault();if(phone.current)(document.activeElement as HTMLElement).blur();youtube()}}><input aria-label="Search YouTube" placeholder="Search, or paste a video or playlist link" bind:value={ytQuery} required/><button class="primary" disabled={busy}>{busy?'Searching…':parseLink(ytQuery)?.list?'Import':'Search'}</button></form>
+    <form onsubmit={e=>{e.preventDefault();if(phone.current)(document.activeElement as HTMLElement).blur();youtube()}}><input aria-label="Search YouTube" placeholder={engine?'Search, or paste a YouTube, Spotify, Apple Music or Deezer link':'Search, or paste a video or playlist link'} bind:value={ytQuery} required/><button class="primary" disabled={busy}>{finding||(busy?'Searching…':parseLink(ytQuery)?.list||outside(ytQuery)?'Import':'Search')}</button>{#if finding}<button class="tonal" type="button" style:align-self="center" onclick={()=>halt=true}>Stop</button>{/if}</form>
     {#if !desktop}<p>Video links work without a key. Search and playlist imports need a <button class="accent" onclick={()=>modal('Settings')}>YouTube Data API key</button>.</p>{/if}
    </section>
   {/if}
@@ -543,6 +581,7 @@
    {:else if page!=='youtube'}<button class="tonal" onclick={()=>go('home')}>Browse all tracks</button>{/if}
   {/snippet}
   {#if ready&&!searching&&!(page==='youtube'&&!found.length&&(result.cards.length||result.view))}<Tracks {player} {start} arranging={reorderable} reorder={(a,b)=>void moveSong(a,b).catch(error)} {selecting} {chosen} {pick} {version} {filter} {scroll} {height} bind:count bind:total {like} {notify} play={(n)=>{playingMix=0;run(n)}} menu={(e,t)=>{e.stopPropagation();popup('track',e,t)}}/>{/if}
+  {/if}
  </main>
 </div>
 <Transport {player} {like} {toggle} showEqualizer={()=>equalizing=true} queue={page==='queue'} showQueue={()=>page==='queue'&&cursor?back(-1):go('queue')}/>
@@ -560,6 +599,7 @@
    <label>YouTube Data API v3 key<input type="password" autocomplete="off" bind:value={draft} placeholder="Optional"/></label>
    <p>Cadence searches without a key and uses this one only if that fails. It is stored on this device. Official embeds may show ads.</p>
    <LastFm/>
+   {#if discord.ready}<Discord/>{/if}
    {#if folders.length}<strong>Music folders</strong>{#each folders as folder}<p class="cut" title={folder}>{folder}</p>{/each}{/if}
    <div class="pair">
     <button class="chip" type="button" onclick={()=>{dialog.close();appearance=true}}><Palette size={16}/>Appearance</button>

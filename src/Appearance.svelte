@@ -35,7 +35,8 @@
   {#if tab==='Theme'}
    <div class="tiles">{#each ['dark','light'] as const as s (s)}<button class={s} aria-pressed={look.scheme===s} onclick={()=>crossfade(()=>{look.scheme=s;saveLook()})}><span class="sheet"><i></i><i></i><i></i></span>{s==='dark'?'Dark':'Light'}</button>{/each}</div>
    <h3>Accent colour</h3>
-   <div class="dots">{#each accents as color (color)}<button aria-label={`Accent ${color}`} aria-pressed={look.accent===color} style:background={color} onclick={()=>crossfade(()=>{look.accent=color;saveLook()})}>{#if look.accent===color}<Check size={20}/>{/if}</button>{/each}</div>
+   <div class="dots">{#each accents as color (color)}<button aria-label={`Accent ${color}`} aria-pressed={!look.follow&&look.accent===color} style:background={color} onclick={()=>crossfade(()=>{look.accent=color;look.follow=false;saveLook()})}>{#if !look.follow&&look.accent===color}<Check size={20}/>{/if}</button>{/each}</div>
+   <label class="switch"><span><strong>Follow the cover</strong><small>Takes the accent from the playing song's artwork.</small></span><input type="checkbox" role="switch" checked={look.follow} onchange={e=>{const on=e.currentTarget.checked;crossfade(()=>{look.follow=on;saveLook()})}}/></label>
   {:else if tab==='Background'}
    <div class="upload">
     <button class="chip" onclick={()=>picker.click()}><Upload size={16}/>{picture?'Change picture':'Upload a picture'}</button>

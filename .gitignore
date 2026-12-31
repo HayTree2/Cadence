@@ -17,3 +17,4 @@ apk-pack/
 /test.jpg
 
 src-tauri/lastfm.keys
+native/build/

@@ -1,14 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
-import { byId, db, setting, getSetting, desktop, type Track } from './library';
+import { byId, db, setting, getSetting, desktop, engine, type Track } from './library';
 import { loadAPI } from './youtube';
 import {untrack} from 'svelte';
 import {attachWebAudio,detachWebAudio,resumeWebAudio} from './webaudio';
-import {altered,effects,tempo} from './sound.svelte';
+import {altered,effects,mixing,tempo} from './sound.svelte';
 
 type AudioAction='load'|'pause'|'play'|'stop'|'seek'|'state'|'volume';
 type Status={position:number,ended:boolean,paused:boolean};
 type Stream={url:string,title:string,artist:string,duration:number};
-const native=(action:AudioAction,value?:number,id?:number,path?:string)=>invoke<Status>('audio',{action,id:id??null,value:value??null,path:path??null});
+const native=(action:AudioAction,value?:number,id?:number,path?:string,fade=0)=>invoke<Status>('audio',{action,id:id??null,value:value??null,path:path??null,fade});
 // Windows has WebView2 request interception (src-tauri/src/adblock.rs), so the video view
 // uses the official embed there. Everywhere else (Linux, Android, browser preview) it
 // plays a muted yt-dlp video stream in step with the audio instead, which has no ads.
@@ -50,6 +50,8 @@ export class Playback {
  private saveTimer=0;
  private stallTimer=0;
  private nativeLoaded=false;
+ // Seconds the song before is to go on under this one, until this one has taken over.
+ private blend=0;
  private prefetching=new Set<string>();
  private work=Promise.resolve();
  constructor(private notify:(message:string)=>void, private refresh:()=>void){}
@@ -72,7 +74,7 @@ export class Playback {
  }
  private enqueue(job:()=>Promise<void>){
   const epoch=this.session;
-  this.work=this.work.then(job).catch(e=>{if(this.session===epoch){this.playing=false;this.loaded=false;this.notify(String(e))}});
+  this.work=this.work.then(job).catch(e=>{if(this.session===epoch){this.settle();this.playing=false;this.loaded=false;this.notify(String(e))}});
   return this.work;
  }
  // The native player hears of effects by itself. A picture running beside it has to keep pace, and
@@ -147,10 +149,20 @@ export class Playback {
   const before=this.order.slice(0,this.index).filter(id=>gone.has(id)).length;
   this.order=this.order.filter(id=>!gone.has(id));this.original=this.original.filter(id=>!gone.has(id));this.index-=before;
  }
- private release(){
+ private release(blend=0){
   ++this.session;clearInterval(this.poll);this.loaded=false;this.playing=false;this.position=this.wanted=0;
   this.dropMedia();this.killVideo();this.file='';
-  if(this.nativeLoaded){this.nativeLoaded=false;this.enqueue(async()=>{await native('stop')})}
+  const sounding=this.nativeLoaded||this.blend>0;this.nativeLoaded=false;this.blend=blend;
+  if(sounding&&!blend)this.enqueue(async()=>{await native('stop')});
+ }
+ // The new song will not come from the native player, so nothing takes over from the old one.
+ private settle(){if(!this.blend)return;this.blend=0;this.enqueue(async()=>{await native('stop')})}
+ // How long to blend into the next song, once the end of this one is that near. Otherwise 0.
+ private ending(){
+  if(!engine||!mixing.fade||!this.playing||this.yt||this.duration<10)return 0;
+  if(this.repeat===0&&this.index+1>=this.order.length)return 0;
+  const left=(this.duration-this.position)/tempo();
+  return left<=Math.min(mixing.fade,this.duration/tempo()/3)?Math.max(.5,left):0;
  }
  private dropMedia(){
   clearTimeout(this.stallTimer);
@@ -174,9 +186,9 @@ export class Playback {
   this.loaded=true;
  }
  reset(){this.release();this.current=undefined;this.order=this.original=[];this.index=0;this.duration=0}
- select(i:number){
+ select(i:number,blend=0){
   const id=this.order[i];if(id==null)return;
-  this.release();this.index=i;const token=this.session;
+  this.release(blend);this.index=i;const token=this.session;
   this.enqueue(async()=>{
    if(token!==this.session)return;
    const t=await byId(id); if(token!==this.session)return;
@@ -187,11 +199,12 @@ export class Playback {
    // reference around so identity checks and metadata updates hit the UI.
    if(t.source==='youtube'){const cur=this.current;void this.youtubeAudio(cur,token).catch(err=>{if(token===this.session){this.playing=false;this.loaded=false;this.notify(String(err))}});return}
    if(t.source==='sample'){
+    this.settle();
     await this.attach(t,token);if(token!==this.session)return;
     resumeWebAudio();void this.media?.play().catch(e=>{if(token===this.session){this.playing=false;this.notify(String(e))}});void this.prefetchNext();return;
    }
-   await native('load',this.volume,t.id);if(token!==this.session)return;
-   this.nativeLoaded=true;this.loaded=true;this.file=t.locator;
+   await native('load',this.volume,t.id,undefined,this.blend);if(token!==this.session)return;
+   this.blend=0;this.nativeLoaded=true;this.loaded=true;this.file=t.locator;
    const from=this.wanted;this.wanted=0;
    if(from){await native('seek',from);if(token!==this.session)return}
    void this.prefetchNext();let pending=false;
@@ -199,7 +212,7 @@ export class Playback {
     if(pending||!this.playing)return;
     const rev=this.revision; pending=true;
     try{const s=await native('state');if(token!==this.session||rev!==this.revision)return;
-     this.position=s.position;if(s.ended)this.finish();else this.playing=!s.paused;
+     this.position=s.position;if(s.ended)this.finish();else{this.playing=!s.paused;const blend=this.ending();if(blend)this.finish(blend)}
     }catch(e){if(token===this.session){this.playing=false;this.notify(String(e))}}finally{pending=false}
    },320);
   });
@@ -223,6 +236,7 @@ export class Playback {
   catch(e){
    if(token!==this.session)return;
    console.warn(`[yt] ${t.locator} resolve failed after ${Math.round(performance.now()-started)} ms: ${String(e)}`);
+   this.settle();
    // Resolution failed: keep the track playable through the official embed, hidden
    // in the dock exactly like before. Opening the view later reveals it running.
    this.dropMedia();this.loaded=true;this.playing=true;
@@ -241,8 +255,8 @@ export class Playback {
    if(token!==this.session)return;
    if(path){
     try{
-     await native('load',this.volume,undefined,path);if(token!==this.session)return;
-     this.nativeLoaded=true;this.loaded=true;this.file=path;resume=this.wanted||resume;this.wanted=0;
+     await native('load',this.volume,undefined,path,this.blend);if(token!==this.session)return;
+     this.blend=0;this.nativeLoaded=true;this.loaded=true;this.file=path;resume=this.wanted||resume;this.wanted=0;
      if(resume>0)await native('seek',resume);
      const fetched=performance.now();let sounded=false;
      const heard=()=>{if(sounded)return;sounded=true;console.log(`[yt] ${t.locator} resolve ${Math.round(resolved-started)} ms, local file ${Math.round(fetched-resolved)} ms, native first sound ${Math.round(performance.now()-started)} ms`)};
@@ -253,6 +267,7 @@ export class Playback {
     }catch(e){console.warn(`[yt] ${t.locator} native playback failed, streaming instead: ${String(e).slice(0,140)}`)}
    }
   }
+  this.settle();
   // Preferred: the session's downloaded copy (already there for prefetched tracks),
   // played as a blob. Falls back to streaming the resolved URL if the download fails.
   let src=info.url,cached=false;
@@ -346,7 +361,7 @@ export class Playback {
    const rev=this.revision;pending=true;
    try{const s=await native('state');if(token!==this.session||rev!==this.revision)return;
     this.position=s.position;this.syncVideo();if(s.position>.05)onSound?.();
-    if(s.ended)this.finish();else this.playing=!s.paused;
+    if(s.ended)this.finish();else{this.playing=!s.paused;const blend=this.ending();if(blend)this.finish(blend)}
    }catch(e){if(token===this.session){this.playing=false;this.notify(String(e))}}finally{pending=false}
   },320);
  }
@@ -461,12 +476,12 @@ export class Playback {
   }});
   this.yt=player;
  }
- private finish(){
-  if(this.repeat===2)this.select(this.index);
-  else if(this.index+1<this.order.length||this.repeat===1)this.next();
+ private finish(blend=0){
+  if(this.repeat===2)this.select(this.index,blend);
+  else if(this.index+1<this.order.length||this.repeat===1)this.next(blend);
   else {this.playing=false;this.loaded=false;this.position=0;clearInterval(this.poll)}
  }
- next(){if(this.order.length)this.select((this.index+1)%this.order.length)}
+ next(blend=0){if(this.order.length)this.select((this.index+1)%this.order.length,blend)}
  previous(){if(this.position>3)this.seek(0);else if(this.order.length)this.select((this.index+this.order.length-1)%this.order.length)}
  toggle(){
   if(!this.loaded){

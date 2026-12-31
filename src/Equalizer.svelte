@@ -5,7 +5,8 @@
  import {calm,hold} from './motion';
  import {AudioLines,Gauge,SlidersHorizontal,X} from '@lucide/svelte';
  import {invoke} from '@tauri-apps/api/core';
- import {equalizer,bands,presets,setGains,effects,effectPresets,setEffects,quality,setQuality,type Effects} from './sound.svelte';
+ import {engine} from './library';
+ import {mixing,setFade,setEven,equalizer,bands,presets,setGains,effects,effectPresets,setEffects,quality,setQuality,type Effects} from './sound.svelte';
  let {file,close,fail}:{file:string,close:()=>void,fail:(e:unknown)=>void}=$props();
  let box:HTMLDialogElement;
  const tabs=[{name:'Effects',icon:AudioLines},{name:'Equalizer',icon:SlidersHorizontal},{name:'Quality',icon:Gauge}];
@@ -58,6 +59,12 @@
   {#if real}<p><strong>This song plays at {real} kbps.</strong></p>{/if}
   <p>Cadence takes the best stream YouTube has within this limit, from the next song on. Most videos stop at about 130 kbps, and no setting can add detail that is not there.</p>
   <p>Your own files always play at their full bitrate.</p>
+  {#if engine}
+   <label class="dial"><span><strong>Blend into the next song</strong><output>{mixing.fade?`${mixing.fade} s`:'Off'}</output></span>
+    <input type="range" aria-label="Blend into the next song" min="0" max="12" step="1" value={mixing.fade} style:--fill={`${mixing.fade/12*100}%`} oninput={e=>setFade(e.currentTarget.valueAsNumber).catch(fail)}/>
+   </label>
+   <label class="switch"><span><strong>Equal loudness</strong><small>Quiet and loud songs play at the same level.</small></span><input type="checkbox" role="switch" checked={mixing.even} onchange={e=>setEven(e.currentTarget.checked).catch(fail)}/></label>
+  {/if}
   {:else}
   <div class="presets">
    {#each presets as [name,gains] (name)}

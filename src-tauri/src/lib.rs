@@ -9,6 +9,7 @@ mod glide;
 mod lastfm;
 mod lyrics;
 mod media;
+mod net;
 mod newer;
 mod picture;
 mod player;
@@ -111,6 +112,8 @@ pub fn run() {
             lyrics::lyrics,
             media::keep_media,
             media::drop_media,
+            net::net,
+            net::open_url,
             newer::newer_version,
             newer::download_update
         ])

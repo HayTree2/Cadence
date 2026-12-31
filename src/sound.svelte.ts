@@ -1,5 +1,5 @@
 import {invoke,isTauri} from '@tauri-apps/api/core';
-import {getSetting,setting} from './library';
+import {engine,getSetting,setting} from './library';
 import {setWebAudioGains} from './webaudio';
 
 export const bands=['60','230','910','3.6k','14k'];
@@ -21,6 +21,8 @@ export const tempo=()=>effects.speed*effects.tape;
 export const altered=()=>(Object.keys(plain) as (keyof Effects)[]).some(k=>effects[k]!==plain[k]);
 // The most a YouTube stream may use, in kbps. YouTube decides what exists below that.
 export const quality=$state({limit:364});
+// Seconds the end of a song goes on under the next one, and whether all songs play equally loud.
+export const mixing=$state({fade:0,even:false});
 const apply=async()=>{
  setWebAudioGains(equalizer.gains.map((g,i)=>i?g:g+effects.bass));
  if(!isTauri())return;
@@ -30,6 +32,7 @@ export async function loadEqualizer(){
  try{const saved=JSON.parse(await getSetting('equalizer')||'[]');if(saved.length===5)equalizer.gains=saved.map(Number)}catch{}
  try{const saved=JSON.parse(await getSetting('effects')||'{}');for(const k in plain)if(Number.isFinite(saved[k]))effects[k as keyof Effects]=saved[k]}catch{}
  quality.limit=Number(await getSetting('quality'))||364;if(isTauri())await invoke('audio_quality',{limit:quality.limit});
+ mixing.fade=Math.min(12,Number(await getSetting('fade'))||0);mixing.even=await getSetting('even')==='on';if(engine)await invoke('even_loudness',{on:mixing.even});
  await apply();
 }
 export async function setGains(gains:number[]){
@@ -38,6 +41,8 @@ export async function setGains(gains:number[]){
 export async function setEffects(next:Partial<Effects>){
  Object.assign(effects,next);await apply();await setting('effects',JSON.stringify(effects));
 }
+export async function setFade(seconds:number){mixing.fade=seconds;await setting('fade',String(seconds))}
+export async function setEven(on:boolean){mixing.even=on;await invoke('even_loudness',{on});await setting('even',on?'on':'off')}
 export async function setQuality(limit:number){
  quality.limit=limit;if(isTauri())await invoke('audio_quality',{limit});await setting('quality',String(limit));
 }
