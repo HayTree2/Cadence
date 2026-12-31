@@ -14,6 +14,8 @@ export function pop(_:Element,{x=0,y=0,scale=1,ms=260}={}):TransitionConfig{
 export function unroll(_:Element,{ms=240}={}):TransitionConfig{
  return {duration:calm()?0:ms,easing:quintOut,css:(t,u)=>`opacity:${t};clip-path:inset(-60px -300px ${u*70}% -300px)`};
 }
+/** Brings a sheet up from the bottom edge, and back down. */
+export function rise(_:Element,{ms=360}={}):TransitionConfig{return {duration:calm()?0:ms,easing:quintOut,css:(_t,u)=>`translate:0 ${u*100}%`}}
 /** Keeps an element in the page while CSS, or whatever covers it, finishes. */
 export function hold(_:Element,{ms=180}={}):TransitionConfig{return {duration:calm()?0:ms}}
 

@@ -8,14 +8,36 @@ export const presets:[string,number[]][]=[
  ['Rock',[5,2,-2,2,4]],['Pop',[-1,2,4,2,-1]],['Soft',[2,1,0,-2,-4]],
 ];
 export const equalizer=$state({gains:[0,0,0,0,0]});
-const apply=()=>{
- setWebAudioGains(equalizer.gains);
- return isTauri()?invoke('equalizer',{gains:equalizer.gains}):Promise.resolve();
+// Speed keeps the pitch; tape moves both, as a tape or record would. Pitch is in semitones, bass in dB.
+export type Effects={speed:number,tape:number,pitch:number,reverb:number,bass:number};
+const plain:Effects={speed:1,tape:1,pitch:0,reverb:0,bass:0};
+export const effectPresets:[string,Effects][]=[
+ ['Default',plain],['Speed up (original pitch)',{...plain,speed:1.25}],['Speed up (tape pitch)',{...plain,tape:1.25}],
+ ['Slowed + reverb',{...plain,tape:.85,reverb:45}],['Nightcore',{...plain,tape:1.25,pitch:1,bass:3}],['Bass boost',{...plain,bass:9}],
+];
+export const effects=$state<Effects>({...plain});
+/** Seconds of the song that pass in one second. */
+export const tempo=()=>effects.speed*effects.tape;
+export const altered=()=>(Object.keys(plain) as (keyof Effects)[]).some(k=>effects[k]!==plain[k]);
+// The most a YouTube stream may use, in kbps. YouTube decides what exists below that.
+export const quality=$state({limit:364});
+const apply=async()=>{
+ setWebAudioGains(equalizer.gains.map((g,i)=>i?g:g+effects.bass));
+ if(!isTauri())return;
+ await invoke('equalizer',{gains:equalizer.gains});await invoke('effects',{...effects,reverb:effects.reverb/100});
 };
 export async function loadEqualizer(){
  try{const saved=JSON.parse(await getSetting('equalizer')||'[]');if(saved.length===5)equalizer.gains=saved.map(Number)}catch{}
+ try{const saved=JSON.parse(await getSetting('effects')||'{}');for(const k in plain)if(Number.isFinite(saved[k]))effects[k as keyof Effects]=saved[k]}catch{}
+ quality.limit=Number(await getSetting('quality'))||364;if(isTauri())await invoke('audio_quality',{limit:quality.limit});
  await apply();
 }
 export async function setGains(gains:number[]){
  equalizer.gains=[...gains];await apply();await setting('equalizer',JSON.stringify(equalizer.gains));
+}
+export async function setEffects(next:Partial<Effects>){
+ Object.assign(effects,next);await apply();await setting('effects',JSON.stringify(effects));
+}
+export async function setQuality(limit:number){
+ quality.limit=limit;if(isTauri())await invoke('audio_quality',{limit});await setting('quality',String(limit));
 }

@@ -1,8 +1,9 @@
 <script lang="ts">
  import {tick,type Snippet} from 'svelte';
  import {enter} from './motion';
+ import {phone} from './gestures';
  import {Heart, Clock3, Ellipsis, Play, Pause, Music2, Youtube, Square, SquareCheck, GripVertical} from '@lucide/svelte';
- import {art, time, one, query, selection, listed, type Track, type Filter} from './library';
+ import {art, broken, time, one, query, selection, listed, type Track, type Filter} from './library';
  import type {Playback} from './playback.svelte';
  let {player, filter, version, scroll, height, count=$bindable(0), total=$bindable(0), play, like, menu, notify, selecting=false, chosen=new Set<number>(), pick=()=>{}, arranging=false, reorder=()=>{}, start} : {
   player:Playback; filter:Filter; version:number; scroll:number; height:number; count:number;
@@ -10,7 +11,7 @@
   selecting?:boolean;chosen?:Set<number>;pick?:(id:number)=>void;
   arranging?:boolean;reorder?:(from:number,to:number)=>void;start?:Snippet;
  }=$props();
- const rowHeight=48;
+ const rowHeight=$derived(phone.current?60:48);
  let container:HTMLDivElement, headings:HTMLDivElement, space:HTMLDivElement;
  let rows=$state.raw<Track[]>([]), offset=$state(0), top=$state(0),ready=$state(false);
  let first=$derived(Math.max(0, Math.floor((scroll-top)/rowHeight/12)*12-6));
@@ -80,7 +81,7 @@
     {#if live}<Pause size={16} fill="currentColor"/>{:else}<Play size={16} fill="currentColor"/>{/if}
    </button>{/if}</span>
    <span role="cell"><button class="trackname" onclick={()=>live?player.toggle():play(n)} title={track.title}>
-    <span class="cover">{#if art(track)}<img src={art(track)} alt="" loading="lazy" onerror={(e)=>(e.currentTarget as HTMLImageElement).hidden=true}/>{:else}<Music2 size={18}/>{/if}</span>
+    <span class="cover">{#if art(track)}<img src={art(track)} alt="" loading="lazy" onerror={()=>broken.add(track.art)}/>{:else}<Music2 size={18}/>{/if}</span>
     <span class="cut">{track.title}<small>{track.artist}</small></span></button></span>
    <span class="cut album" role="cell" title={track.album}>{track.album}</span>
    <span class="source cut" role="cell" title={track.source==='youtube'?'YouTube':track.source==='sample'?'Bundled local recording':'Local audio file'}>{#if track.source==='youtube'}<Youtube size={16}/>YouTube{:else}Local{/if}</span>

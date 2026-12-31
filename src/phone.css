@@ -1,0 +1,194 @@
+/* The phone layout: the page fills the screen, and the player and sections float over it.
+   MainActivity.kt hands the status and gesture bars to the page as safe areas. */
+@media(max-width:759px){
+ :root{
+  --side:0px;--pad:16px;
+  --top:env(safe-area-inset-top,0px);
+  --low:max(12px,env(safe-area-inset-bottom,0px));
+  --player:72px;
+  --tabs:calc(64px + var(--low));
+  --glass:color-mix(in srgb,var(--high) calc(var(--side-alpha)*.84),transparent);
+ }
+ *{-webkit-tap-highlight-color:transparent}
+ body{user-select:none}
+ input,.lyrics .words{user-select:text}
+ input[type=range]{touch-action:none}
+
+ .workspace{grid-area:1/1/-1/-1;padding-top:var(--top)}
+ /* What scrolls below the floating bars fades away under them. */
+ .workspace::after{content:'';position:fixed;inset:auto 0 0;z-index:4;height:calc(var(--player) + var(--tabs) + 32px);background:linear-gradient(transparent,color-mix(in srgb,var(--frame) 88%,transparent) 62%);pointer-events:none}
+ header{padding:0 12px}
+ /* The YouTube page brings its own search. */
+ .workspace:has(.connect) header{display:none}
+ .workspace:has(.connect) main{margin-top:8px}
+ .history,.search kbd,.folder span{display:none}
+ .folder{width:48px;height:48px;padding:0;border-radius:24px}
+ .search{height:48px;border-radius:24px;max-width:none}
+ .search input,.connect input,dialog input{font-size:16px!important}
+ :root{--bar:64px}
+ main{margin:0;padding-bottom:calc(var(--player) + var(--tabs) + 16px);border-radius:var(--r-xl) var(--r-xl) 0 0;scrollbar-width:none;overscroll-behavior:contain}
+ .icon,.song .icon{width:44px;height:48px}
+ .chip,.filters label,.group button{height:44px;padding:0 16px;border-radius:22px;font-size:14px}
+ .group button{border-radius:var(--r-m)}
+ .group button:first-child{border-radius:22px var(--r-m) var(--r-m) 22px}
+ .group button:last-child{border-radius:var(--r-m) 22px 22px var(--r-m)}
+ .group button[aria-pressed=true]{border-radius:22px}
+
+ /* Sections */
+ .tabs{grid-area:3/1/4/-1;position:relative;z-index:6;display:flex;height:64px;margin:0 12px;padding:6px;border-radius:32px;background:var(--glass);backdrop-filter:blur(24px) saturate(1.3);box-shadow:var(--float),inset 0 0 0 1px var(--line);touch-action:none;transition:scale .35s var(--ease)}
+ .tabs.held{scale:1.02}
+ .tabs button{position:relative;flex:1;flex-direction:column;gap:3px;font-size:12px;line-height:1.2;font-weight:500;color:var(--soft);transition:color .2s}
+ .tabs button:active:not(:disabled){transform:none}
+ .tabs svg{transition:translate .35s var(--spring),scale .35s var(--spring)}
+ .tabs .selected{color:var(--on-tonal)}
+ .tabs .selected svg{scale:1.08}
+ .tabs.held .selected svg{translate:0 -2px;scale:1.2}
+ .pill{position:absolute;inset:6px auto 6px 6px;border-radius:26px;background:var(--tonal-high);transition:opacity .2s,background-color .2s}
+ .held .pill{background:color-mix(in oklab,var(--accent) 44%,var(--tonal))}
+ .away .pill{opacity:0}
+
+ /* Playlists is a page of its own */
+ aside{display:none}
+ aside.visible{--from:32px 0;animation:enter .32s var(--ease);grid-area:1/1/-1/-1;z-index:5;display:flex;padding:var(--top) 0 0;overflow-y:auto;scrollbar-width:none;background:var(--frame);backdrop-filter:none}
+ .shade{display:none}
+ .brandrow{padding:0 var(--pad)}
+ aside nav{padding:0 var(--pad)}
+ aside nav button{height:56px;border-radius:var(--r-l);background:var(--well)}
+ aside nav button:not([title=Wrapped]){display:none}
+ .settings{order:1;gap:8px;padding:8px var(--pad)}
+ .settings .open,.settings .icon{flex:1;width:auto;height:56px;padding:0;justify-content:center;border-radius:var(--r-l);background:var(--well);color:var(--text)}
+ .settings .open{flex:1.6}
+ aside nav{order:2}
+ .playlists{order:3;flex:none;margin-top:16px;padding:0 var(--pad) calc(var(--player) + var(--tabs) + 16px)}
+ .listhead{padding:0;margin-bottom:12px}
+ .listhead h3{color:var(--text);font-size:22px;font-weight:600;font-stretch:125%}
+ .listhead .icon{border-radius:22px;background:var(--tonal);color:var(--on-tonal)}
+ .lists{display:grid;grid-template-columns:1fr 1fr;gap:20px 12px;margin:0;padding:0;overflow:visible}
+ .lists button{display:grid;height:auto;gap:8px;padding:0;border-radius:var(--r-l)}
+ .lists button{grid-template-columns:100%}
+ .lists .cover{width:100%;border-radius:var(--r-l)}
+ .lists .cover>svg{width:40px;height:40px}
+ .lists .cut{padding:0 4px;font-size:15px}
+ .lists svg.pinned{position:absolute;top:8px;right:8px;width:28px;height:28px;padding:7px;border-radius:14px;background:var(--veil);color:var(--on-art)}
+ aside .lists .selected::before{inset:-6px}
+ .lists p{grid-column:1/-1;padding:0}
+
+ /* Songs: taller rows, no numbers */
+ .headings{display:none}
+ .trackgrid{margin:0 -8px}
+ .columns{grid-template-columns:minmax(0,1fr) 44px 44px;padding:0 0 0 8px}
+ .columns:is([aria-selected],.arranging){grid-template-columns:40px minmax(0,1fr) 44px 44px;padding-left:0}
+ .columns>.time,.song:not([aria-selected],.arranging) .idx{display:none}
+ .columns>:nth-child(2){padding-right:4px}
+ .song{border-radius:var(--r-l)}
+ .song .cover{width:48px;border-radius:var(--r-m)}
+ .trackname{height:60px;font-size:15px}
+ .trackname small{margin-top:2px;font-size:13px}
+ .song:active:not(.active,.chosen){background:var(--well)}
+ .filters{flex-wrap:nowrap;justify-content:flex-start;width:calc(100% + var(--pad)*2);margin:0 calc(-1*var(--pad));padding:0 var(--pad);overflow-x:auto;scrollbar-width:none}
+ .filters>*{flex:none}
+ .filters:has(.danger){flex-wrap:wrap}
+ .sort span{display:inline!important}
+ .sectionhead{padding-top:16px}
+ .plhero{padding-top:20px}
+ .plcover{width:132px}
+
+ /* The player: a card that can be swiped sideways to skip and up to open */
+ footer:not(.stage){--lift:0px;grid-area:2/1/3/-1;position:relative;height:64px;margin:0 12px 8px;grid-template-columns:minmax(0,1fr) auto;gap:0;padding:0 8px 0 10px;border-radius:var(--r-l);background:var(--glass);backdrop-filter:blur(24px) saturate(1.3);box-shadow:var(--float),inset 0 0 0 1px var(--line);overflow:hidden;touch-action:none;transform:translateY(var(--lift))}
+ footer:not(.stage) :is(.utilities,.timeline>span:not(.seek),.controls>:is(:first-child,:last-child,.skip:nth-child(2))){display:none}
+ footer:not(.stage) .timeline{position:absolute;inset:auto 20px 0;pointer-events:none}
+ footer:not(.stage) .timeline input{height:3px}
+ footer:not(.stage) .timeline input::-webkit-slider-runnable-track{height:3px}
+ footer:not(.stage) .timeline input::-webkit-slider-thumb{visibility:hidden}
+ .now{gap:0}
+ .now .cover{width:44px}
+ .nowinfo{flex:1;transform:translateX(var(--slide,0px));opacity:calc(1 - var(--fade,0))}
+ .controls{gap:0}
+ .controls .icon{width:48px}
+ .controls .skip svg{width:22px;height:22px}
+
+ /* Song screen */
+ .focusview,.lyrics,footer.stage,.icon.closelyrics{transform:translateY(var(--pull,0px))}
+ :is(.focusview,.dock,.lyrics) .dockblur{filter:blur(48px) saturate(1.3) brightness(.4)}
+ .focusview{touch-action:none;justify-content:flex-start;padding:calc(var(--top) + 72px) 24px 0}
+ .focusview>.icon,.closelyrics{top:calc(var(--top) + 8px);left:12px;width:48px;height:48px;border-radius:24px}
+ /* Between the bars and the controls, as large as fits. */
+ .focusview .sleeve{margin:0;height:calc(100dvh - var(--top) - var(--low) - 72px - 356px);place-items:center}
+ .focusview img,.focusview .sleeve svg{width:min(100vw - 48px,100dvh - var(--top) - var(--low) - 72px - 372px);max-width:none;box-shadow:0 24px 64px rgb(0 0 0 / .4)}
+ .focusview :is(h2,p:not(:last-child)){display:none}
+ .focusview p:last-child{position:absolute;top:calc(var(--top) + 8px);left:64px;right:64px;height:48px;margin:0;font-size:14px;font-weight:500;line-height:48px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ footer.stage{left:0;right:0;bottom:0;width:auto;grid-template-columns:minmax(0,1fr);gap:12px;padding:0 24px calc(var(--low) + 12px);border-radius:0;background:none;backdrop-filter:none}
+ footer.stage :is(.now,.transport,.utilities){grid-area:auto}
+ footer.stage .now .cover{display:none}
+ footer.stage .nowinfo{min-height:60px;padding:0}
+ footer.stage .nowinfo strong{font-size:24px;line-height:1.25;font-stretch:115%}
+ footer.stage .nowinfo small{font-size:16px}
+ footer.stage .now{margin-right:-12px}
+ footer.stage .now .icon{width:48px}
+ footer.stage .now .icon svg{width:26px;height:26px}
+ footer.stage .transport{display:flex;flex-direction:column-reverse;gap:16px}
+ footer.stage .timeline{display:grid;grid-template-columns:1fr 1fr;gap:0;font-size:13px}
+ footer.stage .timeline>span:first-child{text-align:left}
+ footer.stage .timeline>span:last-child{text-align:right}
+ footer.stage .seek{grid-area:1/1/2/3}
+ footer.stage input[type=range]{height:32px}
+ footer.stage input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px}
+ footer.stage input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-6px;border:0;border-radius:9px}
+ footer.stage .controls{justify-content:space-between}
+ footer.stage .controls .icon{width:52px;height:52px;border-radius:26px}
+ footer.stage .controls .icon svg{width:22px;height:22px}
+ footer.stage .controls .skip{width:64px;height:64px;border-radius:32px;background:var(--well)}
+ footer.stage .controls .skip svg{width:26px;height:26px}
+ footer.stage .play{width:80px;height:80px;border-radius:40px;margin:0}
+ footer.stage .play svg{width:32px;height:32px}
+ footer.stage .utilities{justify-content:space-between;gap:0;padding:0 4px;border-radius:28px;background:var(--well)}
+ footer.stage .utilities .icon{width:52px;height:56px;border-radius:28px}
+ footer.stage .utilities .icon svg{width:20px;height:20px}
+ footer.stage .utilities input{flex:1;width:auto;margin:0 16px 0 0}
+ footer.stage .expand{display:none}
+ .dock{touch-action:none;padding:calc(var(--top) + 72px) 16px 356px}
+ .dockhead{position:absolute;top:calc(var(--top) + 8px);left:12px;right:12px;justify-content:space-between;flex-direction:row-reverse}
+ .dockhead .icon{width:48px;height:48px;border-radius:24px}
+
+ /* Menus, dialogs and panels rise from the bottom edge */
+ .popup.ctx{inset:auto 0 0!important;width:auto;max-height:82dvh;overflow:auto;padding:16px 12px calc(var(--low) + 8px);border-radius:var(--r-xl) var(--r-xl) 0 0}
+ .popup button{height:52px;gap:16px;padding:0 14px;border-radius:var(--r-l);font-size:15px}
+ .popup kbd{display:none}
+ .popup.inline .flyout{max-height:none;margin:0 0 4px 24px;background:none}
+ .menuhead{gap:16px;padding:4px 6px 16px}
+ .menuhead img{width:56px;height:56px;border-radius:var(--r-m)}
+ .menuhead strong{font-size:17px}
+ .popup .quick{gap:8px;margin-bottom:12px}
+ .popup .quick button{height:68px;padding:0;gap:6px;font-size:13px}
+ .scrim{position:fixed;inset:0;z-index:17;background:var(--veil)}
+ dialog{width:100%;max-width:none;margin:auto 0 0;padding:24px 20px calc(var(--low) + 16px);border-radius:var(--r-xl) var(--r-xl) 0 0;max-height:calc(100dvh - var(--top) - 24px);transition-duration:.36s}
+ dialog:not([open]){transform:translateY(100%);transition-duration:.24s}
+ @starting-style{dialog[open]{opacity:1;transform:translateY(100%)}}
+ .dialogbuttons>*{flex:1;height:52px!important;border-radius:26px!important;font-size:15px}
+ .primary{height:48px;border-radius:24px}
+ .toast{min-height:52px;border-radius:26px;padding:8px 16px 8px 20px}
+}
+/* While the keyboard is up, the page gets the room of the player and the sections. */
+@media(max-width:759px) and (max-height:600px){
+ :root:has(input:not([type=range],[type=checkbox]):focus){--player:0px;--tabs:0px}
+ :root:has(input:not([type=range],[type=checkbox]):focus) :is(.tabs,footer:not(.stage)){display:none}
+}
+
+/* Wider than that, or a phone on its side: the PC layout, clear of the bars and the camera. */
+@media(min-width:760px){
+ #app{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+}
+/* On its side there is no room under the picture, so the controls sit beside it. */
+@media(min-width:760px) and (max-height:500px){
+ .focusview{align-items:flex-start;padding:0 0 0 calc(env(safe-area-inset-left,0px) + 80px)}
+ .focusview .sleeve{margin:0}
+ .focusview img,.focusview .sleeve svg{width:min(34vw,76dvh)}
+ .focusview :is(h2,p){display:none}
+ .dock{align-items:flex-start;padding:16px 0 16px calc(env(safe-area-inset-left,0px) + 24px)}
+ .videohost{width:46vw;min-height:0}
+ footer.stage{top:50%;right:calc(env(safe-area-inset-right,0px) + 24px);bottom:auto;left:auto;transform:translateY(-50%);width:min(46vw,440px)}
+ footer.stage .utilities{grid-area:3/1/4/3;justify-content:space-between}
+}
+@media(max-width:759px) and (prefers-reduced-motion:reduce){
+ dialog:not([open]){transform:none}
+}

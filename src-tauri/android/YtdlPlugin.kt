@@ -1,12 +1,17 @@
 package app.cadence.desktop
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.util.Base64
 import android.util.Log
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
+import androidx.core.view.WindowCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -24,6 +29,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 @InvokeArg
 class RunArgs {
     lateinit var args: Array<String>
+}
+
+@InvokeArg
+class PictureArgs {
+    lateinit var name: String
+    lateinit var data: String
+}
+
+@InvokeArg
+class BarsArgs {
+    var light: Boolean = false
 }
 
 @InvokeArg
@@ -94,6 +110,54 @@ class YtdlPlugin(private val activity: Activity) : Plugin(activity) {
             if (a.active) Now(a.title, a.artist, a.art, a.playing, (a.position * 1000).toLong(), (a.duration * 1000).toLong()) else null
         )
         invoke.resolve()
+    }
+
+    // ---- The window --------------------------------------------------------------
+
+    @Command
+    fun bars(invoke: Invoke) {
+        val light = invoke.parseArgs(BarsArgs::class.java).light
+        activity.runOnUiThread {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun toBack(invoke: Invoke) {
+        activity.moveTaskToBack(true)
+        invoke.resolve()
+    }
+
+    // ---- Wrapped picture ---------------------------------------------------------
+
+    @Command
+    fun savePicture(invoke: Invoke) {
+        val args = invoke.parseArgs(PictureArgs::class.java)
+        if (Build.VERSION.SDK_INT < 29) {
+            invoke.reject("Saving pictures needs Android 10 or newer")
+            return
+        }
+        Thread {
+            try {
+                val resolver = activity.contentResolver
+                val entry = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, args.name)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Cadence")
+                }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, entry)
+                    ?: throw IllegalStateException("The gallery refused the picture")
+                resolver.openOutputStream(uri)?.use { it.write(Base64.decode(args.data, Base64.DEFAULT)) }
+                    ?: throw IllegalStateException("The gallery refused the picture")
+                invoke.resolve()
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "Could not save the picture")
+            }
+        }.start()
     }
 
     // ---- yt-dlp ------------------------------------------------------------------

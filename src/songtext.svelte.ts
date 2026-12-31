@@ -23,6 +23,20 @@ export function parse(text:string):{timed:boolean,lines:Line[]}{
  return {timed:false,lines:text.trim().split(/\r?\n/).map(t=>({at:0,text:t.trim()}))};
 }
 
+// Most lyrics time only their lines. The words of such a line are spread over it by their length,
+// and never slower than people sing, so a pause before the next line stays a pause.
+export function spread(lines:Line[]):{lines:Line[],guessed:boolean}{
+ let guessed=false;
+ const out=lines.map((line,i)=>{
+  if(line.words||!line.text)return line;
+  const words=line.text.split(/\s+/),sizes=words.map(w=>w.length+2),all=sizes.reduce((a,b)=>a+b,0);
+  const next=lines.slice(i+1).find(l=>l.at>line.at)?.at??Infinity,long=Math.min((next-line.at)*.92,all*.085);
+  let gone=0;guessed=true;
+  return {...line,words:words.map((text,n)=>{const at=line.at+long*gone/all;gone+=sizes[n];return {at,text}})};
+ });
+ return {lines:out,guessed};
+}
+
 const found=new Map<string,{text:string,online:boolean}>();
 export async function lookup(track:Track,length:number){
  const key=`${track.source}:${track.locator}`,kept=found.get(key);

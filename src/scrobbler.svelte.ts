@@ -3,6 +3,7 @@ import {invoke} from '@tauri-apps/api/core';
 import {query,one,setting,getSetting,desktop,type Track} from './library';
 import {credit,billing,artists as knownArtists} from './credit';
 import type {Playback} from './playback.svelte';
+import {tempo} from './sound.svelte';
 
 type Play={artist:string,track:string,album:string,duration:number,timestamp:number};
 type Account={name:string,session:string};
@@ -63,9 +64,9 @@ export function scrobble(player:Playback){
   const now=Date.now(),passed=(now-clock)/1000;clock=now;
   const t=player.current,next=t?`${t.source}:${t.locator}`:'',at=player.position,moved=at-position;position=at;
   if(next!==key||(at<3&&moved<-10)){key=next;seconds=0;sent=announced=false;return}
-  if(!t||!lastfm.account||!player.playing||moved<=0||moved>passed+1.5)return;
+  if(!t||!lastfm.account||!player.playing||moved<=0||moved>(passed+1.5)*tempo())return;
   if(!seconds)started=Math.floor(now/1000);
-  seconds+=Math.min(moved,passed+.5);
+  seconds+=Math.min(moved,(passed+.5)*tempo());
   const length=Math.round(t.duration||0),due=!sent&&(!length||length>30)&&seconds>=(length?Math.min(length/2,240):240);
   if(announced&&!due)return;
   const first=!announced;announced=true;if(due)sent=true;

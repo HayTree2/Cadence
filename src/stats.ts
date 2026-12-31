@@ -2,6 +2,7 @@
 import {db,query,art,type Track} from './library';
 import {credit,billing,artists as knownArtists,plain} from './credit';
 import type {Playback} from './playback.svelte';
+import {tempo} from './sound.svelte';
 
 // A test build (VITE_WRAPPED_TEST=1) counts every day and shows Wrapped straight away.
 export const testing=!!import.meta.env.VITE_WRAPPED_TEST;
@@ -40,10 +41,12 @@ export function record(player:Playback){
   // A new song, or the same one starting over, is a new play.
   if(next!==key||(at<3&&moved<-10)){save();key=next;track=t;row=0;seconds=saved=0;started=now;return}
   track=t;
+  // Time spent listening, whatever the speed.
+  const heard=moved/tempo();
   // Every day is kept for the weekly favourites; Wrapped picks out its own dates when it is made.
-  if(!player.playing||moved<=0||moved>passed+1.5)return;
+  if(!player.playing||heard<=0||heard>passed+1.5)return;
   if(!seconds)started=now;
-  seconds+=Math.min(moved,passed+.5);
+  seconds+=Math.min(heard,passed+.5);
   if(seconds-saved>=10)save();
  }
  const timer=window.setInterval(tick,1000);

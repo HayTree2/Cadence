@@ -2,11 +2,13 @@
 #[cfg(windows)]
 mod adblock;
 mod browse;
+mod effects;
 mod equalizer;
 #[cfg(windows)]
 mod glide;
 mod lastfm;
 mod lyrics;
+mod media;
 mod newer;
 mod picture;
 mod player;
@@ -83,10 +85,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             scanner::scan,
             player::audio,
+            player::bitrate,
             browse::youtube_browse,
             equalizer::equalizer,
+            effects::effects,
             youtube::youtube,
             youtube::youtube_audio,
+            youtube::audio_quality,
             youtube::youtube_video,
             youtube::youtube_cached_audio,
             youtube::youtube_cached_file,
@@ -95,12 +100,17 @@ pub fn run() {
             ytdl::sync_folders,
             ytdl::pick_files,
             ytdl::now_playing,
+            ytdl::bars,
+            ytdl::to_back,
+            ytdl::save_to_gallery,
             picture::save_picture,
             lastfm::lastfm_ready,
             lastfm::lastfm_start,
             lastfm::lastfm_finish,
             lastfm::lastfm_send,
             lyrics::lyrics,
+            media::keep_media,
+            media::drop_media,
             newer::newer_version,
             newer::download_update
         ])

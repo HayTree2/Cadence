@@ -28,16 +28,19 @@ fn main() {
 /// The generated manifest is not in the repository, so the media service is added to it here.
 fn declare_media_service() {
     let path = "gen/android/app/src/main/AndroidManifest.xml";
-    let Ok(manifest) = std::fs::read_to_string(path) else { return };
-    if manifest.contains(".MediaService") {
-        return;
+    let Ok(before) = std::fs::read_to_string(path) else { return };
+    let mut manifest = before.clone();
+    for name in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK", "VIBRATE"] {
+        let line = format!("<uses-permission android:name=\"android.permission.{name}\" />");
+        if !manifest.contains(&line) {
+            manifest = manifest.replacen("<application", &format!("{line}\n    <application"), 1);
+        }
     }
-    let permissions = ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK"]
-        .map(|p| format!("<uses-permission android:name=\"android.permission.{p}\" />\n    "))
-        .concat();
-    let service = "    <service android:name=\".MediaService\" android:exported=\"false\" android:foregroundServiceType=\"mediaPlayback\" />\n    </application>";
-    let changed = manifest
-        .replacen("<application", &format!("{permissions}<application"), 1)
-        .replacen("</application>", service, 1);
-    let _ = std::fs::write(path, changed);
+    if !manifest.contains(".MediaService") {
+        let service = "    <service android:name=\".MediaService\" android:exported=\"false\" android:foregroundServiceType=\"mediaPlayback\" />\n    </application>";
+        manifest = manifest.replacen("</application>", service, 1);
+    }
+    if manifest != before {
+        let _ = std::fs::write(path, manifest);
+    }
 }

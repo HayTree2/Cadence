@@ -184,8 +184,8 @@ header{position:relative;z-index:1;height:var(--bar);flex:none;display:flex;alig
 .folder{margin-left:auto;height:36px;flex:none;padding:0 14px;border-radius:18px;background:var(--well);font-size:13px;font-weight:500}
 main{position:relative;flex:1;overflow:auto;overflow-anchor:none;margin-right:var(--gutter);padding:1px var(--pad) 24px;border-radius:var(--r-l);background:var(--stage);box-shadow:0 0 0 var(--bar) color-mix(in srgb,var(--frame) var(--side-alpha),transparent);container:stage/inline-size}
 :root[data-image] body{background:none!important}
-:root[data-image] main{--soft:color-mix(in oklab,var(--text) 84%,var(--stage));--muted:var(--soft);background:color-mix(in srgb,var(--stage) 80%,transparent)}
-:root[data-image][data-scheme=light] main{background:color-mix(in srgb,var(--stage) 82%,transparent)}
+:root[data-image] main{--soft:color-mix(in oklab,var(--text) 84%,var(--stage));--muted:var(--soft);background:color-mix(in srgb,var(--stage) var(--page-alpha),transparent)}
+:root[data-image][data-scheme=light] main{background:color-mix(in srgb,var(--stage) calc(var(--page-alpha) + 2%),transparent)}
 .backdrop{position:fixed;inset:0;z-index:-1;overflow:hidden;background:var(--frame)}
 .backdrop div{position:absolute;background-size:cover;background-position:center}
 .backdrop i{position:absolute;inset:0;background:var(--art-bg)}
@@ -361,6 +361,13 @@ dialog:not([open]),dialog:not([open])::backdrop{opacity:0;pointer-events:none;tr
 dialog:not([open]){transform:scale(.97)}
 @starting-style{dialog[open]{opacity:0;transform:translateY(12px) scale(.96)}dialog[open]::backdrop{opacity:0}}
 dialog::backdrop,.shade{background:var(--veil)}
+/* A named slider with its value, in Appearance and Sound. */
+.dial.dial{display:grid;gap:4px}
+.dial>span{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.dial strong{font-weight:500}
+.dial output{color:var(--soft);font-variant-numeric:tabular-nums}
+.dial input{width:100%}
+.dial.off{opacity:.45}
 dialog h2{display:flex;align-items:center;justify-content:space-between;gap:12px}
 dialog h2 .icon{margin:-4px -8px -4px 0}
 dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
@@ -419,8 +426,8 @@ dialog .chip,dialog .tonal{background:var(--high)}
  .titlebar button.close:hover{background:#c42b1c;color:var(--on-art)}
 }
 
-/* Sections move to the bottom edge on a phone. */
-.tabs,.shade{display:none}
+/* For the phone layout only; see phone.css. */
+.tabs,.shade,.scrim{display:none}
 
 @container stage (max-width:920px){
  .hero:not(.lead){gap:12px;padding:12px}
@@ -464,26 +471,6 @@ dialog .chip,dialog .tonal{background:var(--high)}
  .listhead h3,.lists .cut,.lists svg.pinned,.settings .icon{display:none}
  .lists{margin-right:0;padding-right:0}
  .lists button{justify-content:center;padding:0}
-}
-@media(max-width:759px){
- :root{--side:0px;--player:68px;--tabs:calc(60px + env(safe-area-inset-bottom));--pad:16px}
- aside{display:none}
- aside.visible{animation:enter .3s var(--ease);--from:-100% 0;display:flex;position:fixed;inset:0 auto 0 0;width:min(300px,84vw);z-index:21;background:var(--frame)}
- .shade{animation:fade .2s;display:block;position:fixed;inset:0;z-index:20}
- .workspace{grid-column:1/-1}
- header{padding:0 12px}
- .history,.search kbd,.folder span{display:none}
- .folder{width:44px;height:44px;padding:0;border-radius:22px}
- .search{height:44px;border-radius:22px;max-width:none}
- .search input,.connect input,dialog input{font-size:16px!important}
- main{margin:0}
- .icon,.song .icon{width:40px;height:44px}
- .chip,.filters label,.group button{height:40px}
- .tabs{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,1fr);padding:0 4px env(safe-area-inset-bottom);background:color-mix(in srgb,var(--frame) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur))}
- .tabs button{flex-direction:column;gap:2px;font-size:12px;font-weight:500;color:var(--soft)}
- .tabs span{display:grid;place-items:center;width:52px;height:28px;border-radius:14px;transition:background-color .16s}
- .tabs .selected{color:var(--text)}
- .tabs .selected span{background:var(--tonal);color:var(--on-tonal)}
 }
 @media(max-height:700px){
  .hero.lead{min-height:196px}

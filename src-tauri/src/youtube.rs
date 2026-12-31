@@ -10,14 +10,14 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Mutex, OnceLock,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[cfg(not(target_os = "android"))]
-use std::{
-    process::Command,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::{process::Command, sync::atomic::AtomicBool};
 use tauri::{AppHandle, Manager};
 
 #[cfg(not(target_os = "android"))]
@@ -360,6 +360,32 @@ const AUDIO: &[&str] = &[
     "--no-warnings",
 ];
 
+/// The highest bitrate the listener asked for, in kbps.
+static QUALITY: AtomicU32 = AtomicU32::new(364);
+
+#[tauri::command]
+pub fn audio_quality(limit: u32) {
+    QUALITY.store(limit.clamp(64, 364), Ordering::Relaxed);
+}
+
+/// The cache name for the wanted quality, and what to put before AUDIO's own choice. YouTube has
+/// AAC at about 48 and 129 kbps, and 256 for some videos, so there are three real steps.
+fn tier(limit: u32) -> (&'static str, &'static str) {
+    match limit {
+        0..=127 => ("a48", "worstaudio[ext=m4a][protocol=https]/"),
+        128..=255 => ("a128", "bestaudio[ext=m4a][protocol=https][abr<=135]/"),
+        _ => ("a", ""),
+    }
+}
+
+fn resolve_audio(app: &AppHandle, id: &str, fresh: bool, started: Instant) -> Result<Stream, String> {
+    let (kind, first) = tier(QUALITY.load(Ordering::Relaxed));
+    let format = format!("{first}{}", AUDIO[2]);
+    let mut args = AUDIO.to_vec();
+    args[2] = &format;
+    resolve_stream(app, kind, id, &args, &STREAMS, fresh, started)
+}
+
 // Video-only MP4 stream for the synced-muted-video view (Linux, Android). A muxed
 // progressive format is no longer offered for most videos; the audio companion
 // stream is already resolved separately, so only the picture is needed here.
@@ -454,7 +480,7 @@ pub async fn youtube_audio(
     let fresh = fresh.unwrap_or(false);
     let started = Instant::now();
     tauri::async_runtime::spawn_blocking(move || {
-        resolve_stream(&app, "a", &id, AUDIO, &STREAMS, fresh, started)
+        resolve_audio(&app, &id, fresh, started)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -578,11 +604,13 @@ fn ensure_cached(app: &AppHandle, id: &str, started: Instant) -> Result<PathBuf,
     let gate = flight(&format!("f:{id}"));
     let _waiting = gate.lock().map_err(|e| e.to_string())?;
     let dir = audio_cache_dir(app)?;
-    let file = dir.join(format!("{id}.m4a"));
+    // Each quality keeps its own copy, so a change is heard from the next song on.
+    let name = format!("{id}-{}", tier(QUALITY.load(Ordering::Relaxed)).0);
+    let file = dir.join(format!("{name}.m4a"));
     if fs::metadata(&file).map(|m| m.len()).unwrap_or(0) == 0 {
-        let part = dir.join(format!("{id}.part"));
+        let part = dir.join(format!("{name}.part"));
         let download = |fresh: bool| -> Result<(), String> {
-            let stream = resolve_stream(app, "a", id, AUDIO, &STREAMS, fresh, Instant::now())?;
+            let stream = resolve_audio(app, id, fresh, Instant::now())?;
             download_audio(&stream.url, &part)
         };
         if let Err(first) = download(false) {
@@ -594,7 +622,7 @@ fn ensure_cached(app: &AppHandle, id: &str, started: Instant) -> Result<PathBuf,
             let _ = fs::remove_file(&file);
         }
         fs::rename(&part, &file).map_err(|e| e.to_string())?;
-        prune_audio(&dir, id);
+        prune_audio(&dir, &name);
         eprintln!(
             "[yt] a:{id} downloaded to session cache ({:.0} ms)",
             started.elapsed().as_millis()

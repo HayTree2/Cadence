@@ -6,7 +6,8 @@
 <script lang="ts">
  import {ChevronRight} from '@lucide/svelte';
  import {tick} from 'svelte';
- import {pop,unroll} from './motion';
+ import {pop,rise as lift,unroll} from './motion';
+ import {phone} from './gestures';
  let {items,x,y,close,head,quick=[]}:{items:Item[];x:number;y:number;close:()=>void;head?:Head;quick?:Item[]}=$props();
  let box:HTMLDivElement,left=$state(0),top=$state(0),open=$state(''),flip=$state(false),rise=$state(false),inline=$state(false);
  // Keep the menu, and any flyout, inside the window.
@@ -17,6 +18,9 @@
   flip=left+box.offsetWidth*2>innerWidth;rise=top+box.offsetHeight/2>innerHeight/2})});
  // An opened list makes the menu taller: move it back up if it now runs off the bottom.
  $effect(()=>{open;if(inline)void tick().then(()=>{if(box)top=Math.max(8,Math.min(top,innerHeight-box.offsetHeight-8))})});
+ const show=(node:Element)=>phone.current?lift(node):unroll(node),hide=(node:Element)=>phone.current?lift(node,{ms:220}):pop(node,{ms:120});
+ // Only a mouse hovers. A finger coming down would open the list under itself, and lift off on one of its items.
+ const hover=(e:PointerEvent,label='')=>{if(e.pointerType==='mouse')open=label};
  function choose(item:Item){
   if(item.sub){open=item.label;return}
   close();item.run?.();
@@ -33,20 +37,22 @@
  }
 </script>
 <svelte:window onkeydown={keys}/>
-<div class={['popup ctx',{inline}]} role="menu" tabindex="-1" bind:this={box} style:left={`${left}px`} style:top={`${top}px`} in:unroll out:pop={{ms:120}}>
+<!-- On a phone this dims the page, and takes the tap that closes the menu. -->
+<div class="scrim" in:pop={{ms:240}} out:pop={{ms:180}}></div>
+<div class={['popup ctx',{inline}]} role="menu" tabindex="-1" bind:this={box} style:left={`${left}px`} style:top={`${top}px`} in:show out:hide>
  {#if head}
   <div class="menuhead">{#if head.image}<img src={head.image} alt=""/>{/if}<span><strong class="cut">{head.title}</strong><small class="cut">{head.sub}</small></span></div>
  {/if}
  {#if quick.length}
   <div class="quick">
    {#each quick as item}
-    <button role="menuitem" title={item.key?`${item.label} (${item.key})`:item.label} aria-label={item.label} onpointerenter={()=>open=''} onclick={()=>choose(item)}>{#if item.icon}<item.icon size={18}/>{/if}<span>{item.short??item.label}</span></button>
+    <button role="menuitem" title={item.key?`${item.label} (${item.key})`:item.label} aria-label={item.label} onpointerenter={hover} onclick={()=>choose(item)}>{#if item.icon}<item.icon size={18}/>{/if}<span>{item.short??item.label}</span></button>
    {/each}
   </div>
  {/if}
  {#each items as item}
   {#if item.line}<hr/>{/if}
-  <div class="entry" role="none" onpointerenter={()=>open=item.sub?item.label:''}>
+  <div class="entry" role="none" onpointerenter={e=>hover(e,item.sub&&item.label)}>
    <button role="menuitem" disabled={item.off} aria-haspopup={item.sub?'menu':undefined} onclick={()=>choose(item)}>
     <span class="glyph">{#if item.icon}<item.icon size={16}/>{/if}</span><span class="cut">{item.label}</span>
     {#if item.key}<kbd>{item.key}</kbd>{/if}{#if item.sub}<ChevronRight size={16}/>{/if}

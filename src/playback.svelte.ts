@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { byId, db, setting, getSetting, desktop, type Track } from './library';
 import { loadAPI } from './youtube';
+import {untrack} from 'svelte';
 import {attachWebAudio,detachWebAudio,resumeWebAudio} from './webaudio';
+import {altered,effects,tempo} from './sound.svelte';
 
 type AudioAction='load'|'pause'|'play'|'stop'|'seek'|'state'|'volume';
 type Status={position:number,ended:boolean,paused:boolean};
@@ -29,6 +31,8 @@ export class Playback {
  shuffle=$state(false);
  repeat=$state(0);
  own=$state(false);
+ /** The file the native player is reading. */
+ file=$state('');
  readonly embed=embedPlayer;
  videoHost!:HTMLDivElement;
  private _expanded=$state(false);
@@ -71,6 +75,17 @@ export class Playback {
   this.work=this.work.then(job).catch(e=>{if(this.session===epoch){this.playing=false;this.loaded=false;this.notify(String(e))}});
   return this.work;
  }
+ // The native player hears of effects by itself. A picture running beside it has to keep pace, and
+ // YouTube's own player, which has no effects, hands over to Cadence's.
+ retune(rate:number,changed:boolean){
+  if(this.vid)this.vid.playbackRate=rate;
+  if(this.media)this.pace(this.media);
+  if(!this.yt)return;
+  if(changed&&this.nativeLoaded&&embedPlayer){this.hideVideo();untrack(()=>this.showVideo())}
+  else this.yt.setPlaybackRate?.(rate);
+ }
+ // The web player can change speed, with or without the pitch; reverb and semitones need the native one.
+ private pace(audio:HTMLAudioElement){audio.preservesPitch=effects.tape===1;audio.defaultPlaybackRate=audio.playbackRate=tempo()}
  private rearrange(){
   const id=this.order[this.index];
   if(!this.shuffle){this.order=[...this.original];this.index=Math.max(0,this.order.indexOf(id));return}
@@ -134,7 +149,7 @@ export class Playback {
  }
  private release(){
   ++this.session;clearInterval(this.poll);this.loaded=false;this.playing=false;this.position=this.wanted=0;
-  this.dropMedia();this.killVideo();
+  this.dropMedia();this.killVideo();this.file='';
   if(this.nativeLoaded){this.nativeLoaded=false;this.enqueue(async()=>{await native('stop')})}
  }
  private dropMedia(){
@@ -150,7 +165,7 @@ export class Playback {
   const response=await fetch(t.locator);if(!response.ok)throw Error('Recording unavailable');
   const blob=await response.blob();if(token!==this.session)return;
   this.dropMedia();const audio=this.media=new Audio(URL.createObjectURL(blob));audio.volume=this.volume;
-  attachWebAudio(audio);resumeWebAudio();
+  attachWebAudio(audio);resumeWebAudio();this.pace(audio);
   audio.currentTime=this.position;
   audio.ontimeupdate=()=>{if(token===this.session){this.position=audio.currentTime;this.syncVideo()}};
   audio.onplaying=resumeWebAudio;
@@ -176,7 +191,7 @@ export class Playback {
     resumeWebAudio();void this.media?.play().catch(e=>{if(token===this.session){this.playing=false;this.notify(String(e))}});void this.prefetchNext();return;
    }
    await native('load',this.volume,t.id);if(token!==this.session)return;
-   this.nativeLoaded=true;this.loaded=true;
+   this.nativeLoaded=true;this.loaded=true;this.file=t.locator;
    const from=this.wanted;this.wanted=0;
    if(from){await native('seek',from);if(token!==this.session)return}
    void this.prefetchNext();let pending=false;
@@ -227,7 +242,7 @@ export class Playback {
    if(path){
     try{
      await native('load',this.volume,undefined,path);if(token!==this.session)return;
-     this.nativeLoaded=true;this.loaded=true;resume=this.wanted||resume;this.wanted=0;
+     this.nativeLoaded=true;this.loaded=true;this.file=path;resume=this.wanted||resume;this.wanted=0;
      if(resume>0)await native('seek',resume);
      const fetched=performance.now();let sounded=false;
      const heard=()=>{if(sounded)return;sounded=true;console.log(`[yt] ${t.locator} resolve ${Math.round(resolved-started)} ms, local file ${Math.round(fetched-resolved)} ms, native first sound ${Math.round(performance.now()-started)} ms`)};
@@ -249,7 +264,7 @@ export class Playback {
   if(token!==this.session)return;
   const fetched=performance.now();
   this.dropMedia();const audio=this.media=new Audio(src);audio.volume=this.volume;
-  attachWebAudio(audio);resumeWebAudio();
+  attachWebAudio(audio);resumeWebAudio();this.pace(audio);
   // yt-dlp resolved the stream; now watch whether the audio element actually starts.
   // Logged so a slow resolver can be told apart from a stalled media pipeline.
   let sounded=false;
@@ -349,7 +364,7 @@ export class Playback {
  // player behind the ad blocker, everything else syncs a video-only stream to the audio.
  private startVideo(t:Track,token:number){
   if(this.yt||this.vid)return;
-  if(embedPlayer)void this.mountVideo(t,token,this.position).catch(e=>this.notify(String(e)));
+  if(embedPlayer&&!(altered()&&this.nativeLoaded))void this.mountVideo(t,token,this.position).catch(e=>this.notify(String(e)));
   else void this.mountSync(t,token).catch(e=>this.notify(String(e)));
  }
  private async mountSync(t:Track,token:number,fresh=false){
@@ -364,7 +379,7 @@ export class Playback {
   }
   if(token!==this.session||!this._expanded||this.current!==t||!this.videoHost||this.yt||this.vid)return;
   this.videoHost.replaceChildren();
-  const el=document.createElement('video');el.muted=true;el.playsInline=true;el.preload='auto';el.src=info.url;el.className='syncvideo';
+  const el=document.createElement('video');el.muted=true;el.playsInline=true;el.preload='auto';el.src=info.url;el.className='syncvideo';el.defaultPlaybackRate=el.playbackRate=tempo();
   el.onloadedmetadata=()=>{const at=this.media?this.media.currentTime:this.position;if(Number.isFinite(el.duration)&&at>0&&at<el.duration-.5)el.currentTime=at};
   el.onerror=()=>{
    if(token!==this.session||this.vid!==el)return;

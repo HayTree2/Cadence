@@ -40,7 +40,8 @@
   }
   if(data.albums[0]){line('Top album',38,'#c2adaf');line(data.albums[0].name,48)}
   const name=`Cadence Wrapped ${data.year}.png`,url=c.toDataURL('image/png');
-  if(desktop){
+  if(android)await invoke('save_to_gallery',{name,data:url.slice(url.indexOf(',')+1)});
+  else if(desktop){
    const path=await save({defaultPath:name,filters:[{name:'Picture',extensions:['png']}]});if(!path)return;
    await invoke('save_picture',{path,data:url.slice(url.indexOf(',')+1)});
   }else{const a=document.createElement('a');a.href=url;a.download=name;a.click()}
@@ -80,7 +81,7 @@
      {#if data.songs[0]}<p class="soft">Top song</p><p class="value">{data.songs[0].name}</p>{/if}
      {#if data.artists[0]}<p class="soft">Top artist</p><p class="value">{data.artists[0].name}</p>{/if}
      {#if data.albums[0]}<p class="soft">Top album</p><p class="value">{data.albums[0].name}</p>{/if}
-     {#if !android}<button class="keep" onclick={()=>download().catch(e=>notify(String(e)))}><Download size={16}/>Save picture</button>{/if}
+     <button class="keep" onclick={()=>download().catch(e=>notify(String(e)))}><Download size={16}/>Save picture</button>
     {/if}
    </div>
    {/key}

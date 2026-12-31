@@ -1,14 +1,18 @@
 <script lang="ts">
- import { X,Upload,Check,Palette,Image as Picture,Wind,RotateCcw,Ban,Flower2,Bug,Star } from '@lucide/svelte';
- import { look,accents,effects,imageURL,saveLook,resetLook,uploadImage,saveImage } from './look.svelte';
+ import { Clapperboard,X,Upload,Check,Palette,Image as Picture,Wind,RotateCcw,Ban,Flower2,Bug,Star } from '@lucide/svelte';
+ import { look,accents,effects,imageURL,saveLook,resetLook,uploadImage,saveImage,saveVideo } from './look.svelte';
  import {crossfade,pop} from './motion';
+ import {choose,movable} from './media.svelte';
+ import Moving from './Moving.svelte';
  let {close}:{close:()=>void}=$props();
  let picker:HTMLInputElement,problem=$state('');
  async function pick(){const file=picker.files?.[0];picker.value='';if(!file)return;problem='';try{await uploadImage(file)}catch(e){problem=e instanceof Error?e.message:String(e)}}
- type Key='darken'|'blur'|'sideOpacity'|'sideBlur'|'headOpacity'|'strength';
+ async function film(){problem='';try{const file=await choose('Moving background',false);if(file)await saveVideo(file)}catch(e){problem=e instanceof Error?e.message:String(e)}}
+ const fits=[['cover','Fill'],['contain','Whole'],['fill','Stretch']] as const;
+ type Key='pageOpacity'|'bannerFade'|'darken'|'blur'|'sideOpacity'|'sideBlur'|'headOpacity'|'strength';
  const tabs=[{name:'Theme',icon:Palette},{name:'Background',icon:Picture},{name:'Effects',icon:Wind}];
  let tab=$state('Theme');
- let picture=$derived(imageURL(look.image));
+ let picture=$derived(imageURL(look.image)),behind=$derived(!!(look.video||picture));
 </script>
 {#snippet slider(key:Key,title:string,help:string,min:number,max:number,unit:string,off=false)}
  <label class={['dial',{off}]} title={help}><span><strong>{title}</strong><output>{look[key]}{unit}</output></span>
@@ -20,9 +24,10 @@
  <div class="top"><h2>Appearance</h2><button class="icon" title="Close appearance" onclick={close}><X size={20}/></button></div>
  <!-- A small copy of the app that changes as the settings do. -->
  <div class="mini" aria-hidden="true">
-  {#if picture}<i class="wall" style:background-image={`url("${look.image}")`} style:filter={`blur(${look.blur/4}px) brightness(${look.scheme==='light'?100:100-look.darken}%)`}></i>{/if}
+  {#if look.video}<i class="wall" style:filter={`blur(${look.blur/4}px) brightness(${look.scheme==='light'?100:100-look.darken}%)`}><Moving file={look.video} still/></i>
+  {:else if picture}<i class="wall" style:background-image={`url("${look.image}")`} style:filter={`blur(${look.blur/4}px) brightness(${look.scheme==='light'?100:100-look.darken}%)`}></i>{/if}
   <i class="side" style:--a={`${look.sideOpacity}%`} style:backdrop-filter={`blur(${look.sideBlur/3}px)`}><b class="on"></b><b></b><b></b></i>
-  <i class={["page",{clear:picture}]} style:--a={`${look.sideOpacity}%`}><b class="head" style:--h={`${look.headOpacity}%`}></b><b></b><b class="on"></b><b></b></i>
+  <i class={["page",{clear:behind}]} style:--a={`${look.sideOpacity}%`}><b class="head" style:--h={`${look.headOpacity}%`}></b><b></b><b class="on"></b><b></b></i>
   <i class="bar" style:--a={`${look.sideOpacity}%`} style:backdrop-filter={`blur(${look.sideBlur/3}px)`}><em></em><b></b></i>
  </div>
  <div class="group" role="group" aria-label="Appearance sections">{#each tabs as t (t.name)}<button aria-pressed={tab===t.name} onclick={()=>tab=t.name}><t.icon size={16}/>{t.name}</button>{/each}</div>
@@ -34,11 +39,19 @@
   {:else if tab==='Background'}
    <div class="upload">
     <button class="chip" onclick={()=>picker.click()}><Upload size={16}/>{picture?'Change picture':'Upload a picture'}</button>
-    {#if look.image}<button class="chip" onclick={()=>{problem='';void saveImage('')}}>Remove</button>{/if}
+    {#if movable}<button class="chip" onclick={film}><Clapperboard size={16}/>{look.video?'Change video':'Choose a video'}</button>{/if}
+    {#if behind}<button class="chip" onclick={()=>{problem='';void (look.video?saveVideo(''):saveImage('')).catch(e=>problem=String(e))}}>Remove</button>{/if}
    </div>
    {#if problem}<small class="warn" role="alert">{problem}</small>{/if}
-   {@render slider('darken','Shade','Darkens the picture in dark mode.',0,90,'%',!picture||look.scheme==='light')}
-   {@render slider('blur','Picture blur','Softens the picture without blurring text.',0,30,'px',!picture)}
+   {@render slider('darken','Shade','Darkens the background in dark mode.',0,90,'%',!behind||look.scheme==='light')}
+   {@render slider('blur','Background blur','Softens the background without blurring text.',0,30,'px',!behind)}
+   {@render slider('pageOpacity','Page opacity','Lets the background through the song list.',20,100,'%',!behind)}
+   {#if movable}
+    <h3>Song screen</h3>
+    <small>Right-click any song and choose Add banner to give it its own video or picture there.</small>
+    {@render slider('bannerFade','Banner shade','Darkens a banner or video so words stay readable.',0,90,'%')}
+    <div class="group" role="group" aria-label="Banner fit">{#each fits as [fit,name] (fit)}<button aria-pressed={look.bannerFit===fit} onclick={()=>{look.bannerFit=fit;saveLook()}}>{name}</button>{/each}</div>
+   {/if}
    <h3>Bars</h3>
    {@render slider('sideOpacity','Side and bottom opacity','Lets the background through both.',20,100,'%')}
    {@render slider('sideBlur','Side and bottom blur','Softens what is behind both.',0,30,'px')}
@@ -53,7 +66,7 @@
  <button class="textbutton reset" onclick={()=>crossfade(resetLook)}><RotateCcw size={16}/>Reset to default</button>
 </section>
 <style>
- .studio{position:fixed;top:max(var(--title),8px);right:8px;bottom:calc(var(--player) + var(--tabs) + 8px);z-index:15;width:min(376px,calc(100vw - 16px));display:flex;flex-direction:column;gap:16px;padding:20px;border-radius:var(--r-xl);background:var(--well);box-shadow:var(--float);overflow-y:auto;transition:opacity .2s var(--ease),transform .25s var(--ease)}
+ .studio{position:fixed;top:max(var(--title),env(safe-area-inset-top,0px) + 8px);right:8px;bottom:calc(var(--player) + var(--tabs) + 8px);z-index:15;width:min(376px,calc(100vw - 16px));display:flex;flex-direction:column;gap:16px;padding:20px;border-radius:var(--r-xl);background:var(--well);box-shadow:var(--float);overflow-y:auto;transition:opacity .2s var(--ease),transform .25s var(--ease)}
  .studio>*{flex:none}
  .top{display:flex;justify-content:space-between;align-items:center;margin:-4px -8px -4px 0}
  h3{margin-top:8px}
@@ -90,15 +103,9 @@
  .dots button{height:44px;border-radius:22px;color:var(--on-accent);transition:border-radius .25s var(--ease),transform .35s var(--spring)}
  .dots :global(svg){animation:bump .35s var(--spring)}
  .dots button[aria-pressed=true]{border-radius:var(--r-m)}
- .upload{display:flex;gap:8px}
+ .upload{display:flex;flex-wrap:wrap;gap:8px}
  .upload .chip{height:44px;background:var(--high)}
- .upload .chip:first-child{flex:1}
- .dial{display:grid;gap:4px}
- .dial>span{display:flex;justify-content:space-between;gap:12px;font-size:13px}
- .dial strong{font-weight:500}
- .dial output{color:var(--soft);font-variant-numeric:tabular-nums}
- .dial input{width:100%}
- .dial.off{opacity:.45}
+ .upload .chip:first-child{flex:1 0 auto}
  .reset{margin-top:auto}
  @media(hover:hover){.tiles button:hover{background:var(--tonal)}}
 </style>

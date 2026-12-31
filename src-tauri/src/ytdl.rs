@@ -99,6 +99,28 @@ pub async fn pick_files() -> Result<Vec<String>, String> {
     call::<FilesReply>("pickFiles", Empty {}).map(|r| r.files)
 }
 
+/// Draws the clock, battery and gesture bar dark, for a light page, or light.
+#[tauri::command]
+pub async fn bars(light: bool) -> Result<(), String> {
+    call::<serde_json::Value>("bars", serde_json::json!({ "light": light })).map(|_| ())
+}
+
+/// Leaves the app as the home button would, so the music keeps playing.
+#[tauri::command]
+pub async fn to_back() -> Result<(), String> {
+    call::<serde_json::Value>("toBack", Empty {}).map(|_| ())
+}
+
+/// Puts the Wrapped picture (a base64 PNG) in the phone's gallery.
+#[tauri::command]
+pub async fn save_to_gallery(name: String, data: String) -> Result<(), String> {
+    call::<serde_json::Value>(
+        "savePicture",
+        serde_json::json!({ "name": name, "data": data }),
+    )
+    .map(|_| ())
+}
+
 /// Shows what is playing in Android's media controls.
 #[tauri::command]
 pub async fn now_playing(info: serde_json::Value) -> Result<(), String> {

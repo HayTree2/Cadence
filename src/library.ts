@@ -1,5 +1,6 @@
 import Database from '@tauri-apps/plugin-sql';
 import {convertFileSrc,isTauri} from '@tauri-apps/api/core';
+import {SvelteSet} from 'svelte/reactivity';
 export const desktop=isTauri();
 // Android picks folders and files through the system Storage Access Framework and
 // mirrors them into app storage; see src-tauri/android/YtdlPlugin.kt.
@@ -8,7 +9,10 @@ export type Source='local'|'youtube'|'sample';
 export type Track={id:number,source:Source,locator:string,title:string,artist:string,album:string,duration:number,art:string,liked:number,year?:number};
 export type Playlist={id:number,name:string,cover:string};
 export type Filter={page:string,text:string,source:string,sort:string,found?:number[]};
-export function art(t:Track){return t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art): t.art}
+// Covers that would not load, offline or blocked, show the note instead until the connection is back.
+export const broken=new SvelteSet<string>();
+addEventListener('online',()=>broken.clear());
+export function art(t:Track){return broken.has(t.art)?'':t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art): t.art}
 // The scanner saves a large copy of each local cover next to the small one.
 export function largeArt(t:Track){return t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art.replace(/\.jpg$/,'-full.jpg')): t.art}
 export function time(s:number){s=Math.max(0,Math.floor(s||0));return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}

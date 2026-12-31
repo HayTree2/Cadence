@@ -14,7 +14,15 @@ static GAINS: [AtomicU32; 5] = [
     AtomicU32::new(0),
     AtomicU32::new(0),
 ];
+/// Extra bass from the effects, on top of the first band.
+static BASS: AtomicU32 = AtomicU32::new(0);
 static CHANGE: AtomicU32 = AtomicU32::new(0);
+
+/// Called for every effect change, so the limiter also follows the reverb being switched.
+pub fn boost(bass: f32) {
+    BASS.store(bass.to_bits(), Relaxed);
+    CHANGE.fetch_add(1, Relaxed);
+}
 
 #[tauri::command]
 pub fn equalizer(gains: [f32; 5]) {
@@ -85,8 +93,9 @@ impl<S: Source> Equalized<S> {
 
     fn tune(&mut self) {
         let rate = self.inner.sample_rate() as f32;
-        let gains = GAINS.each_ref().map(|g| f32::from_bits(g.load(Relaxed)));
-        self.filters = if gains.iter().all(|g| *g == 0.) {
+        let mut gains = GAINS.each_ref().map(|g| f32::from_bits(g.load(Relaxed)));
+        gains[0] += f32::from_bits(BASS.load(Relaxed));
+        self.filters = if gains.iter().all(|g| *g == 0.) && !crate::effects::reverberates() {
             Vec::new()
         } else {
             BANDS

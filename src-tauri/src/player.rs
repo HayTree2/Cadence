@@ -2,7 +2,11 @@ use rodio::{Decoder, OutputStreamBuilder, Sink};
 use serde::Serialize;
 use std::{
     fs::File,
-    sync::mpsc::{self, Sender},
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        mpsc::{self, Sender},
+        Arc,
+    },
     time::Duration,
 };
 use tauri::{AppHandle, State};
@@ -30,6 +34,7 @@ impl Player {
             // Hold the platform audio stream only while local playback needs it.
             let mut stream = None;
             let mut sink: Option<Sink> = None;
+            let mut clock: Arc<AtomicU64> = Arc::default();
             while let Ok(msg) = rx.recv() {
                 let result = (|| -> Reply {
                     let v = msg.value;
@@ -50,7 +55,9 @@ impl Player {
                         }
                         let next = Sink::connect_new(stream.as_ref().unwrap().mixer());
                         next.set_volume(v.clamp(0., 1.) as f32);
-                        next.append(crate::equalizer::Equalized::new(decoder));
+                        let song = crate::effects::Effects::new(decoder);
+                        clock = song.clock();
+                        next.append(crate::equalizer::Equalized::new(song));
                         sink = Some(next);
                     }
                     let track = sink.as_ref().ok_or("No audio loaded")?;
@@ -65,7 +72,7 @@ impl Player {
                         _ => return Err("Unknown audio action".into()),
                     }
                     Ok(Info {
-                        position: track.get_pos().as_secs_f64(),
+                        position: f64::from_bits(clock.load(Relaxed)),
                         ended: track.empty(),
                         paused: track.is_paused(),
                     })
@@ -75,6 +82,18 @@ impl Player {
         });
         Self(tx)
     }
+}
+
+/// What a song's file really holds, in kbps.
+#[tauri::command]
+pub async fn bitrate(path: String) -> Result<Option<u32>, String> {
+    use lofty::file::AudioFile;
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+        Ok(file.properties().audio_bitrate())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
