@@ -1,6 +1,7 @@
 <script lang="ts">
  // Frames a picture inside a square: drag to move it, zoom with the slider or wheel.
  import {onMount} from 'svelte';
+ import {hold as linger} from './motion';
  let {file,done,fail}:{file:File;done:(cover:string)=>void;fail:(e:unknown)=>void}=$props();
  const view=280,out=640;
  let box:HTMLDialogElement,canvas:HTMLCanvasElement;
@@ -33,7 +34,7 @@
   return ()=>{gone=true;picture?.close()};
  });
 </script>
-<dialog class="cropper" bind:this={box} aria-label="Crop picture" onclose={()=>done(cover)}>
+<dialog class="cropper" bind:this={box} aria-label="Crop picture" onclose={()=>done(cover)} out:linger>
  <h2>Crop picture</h2>
  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
  <canvas bind:this={canvas} width={view} height={view} tabindex="0" aria-label="Drag or use the arrow keys to position the picture"
@@ -41,6 +42,14 @@
   onpointermove={e=>{if(!held)return;move(e.clientX-held.x,e.clientY-held.y);held={x:e.clientX,y:e.clientY}}}
   onpointerup={()=>held=undefined} onpointercancel={()=>held=undefined}
   onwheel={e=>{e.preventDefault();scale(zoom*(e.deltaY<0?1.08:1/1.08))}} onkeydown={nudge}></canvas>
- <label>Zoom<input type="range" min="1" max="5" step="0.01" value={zoom} oninput={e=>scale(Number(e.currentTarget.value))}/></label>
+ <label>Zoom<input type="range" min="1" max="5" step="0.01" value={zoom} style:--fill={`${(zoom-1)/4*100}%`} oninput={e=>scale(Number(e.currentTarget.value))}/></label>
  <div class="dialogbuttons"><button class="chip" onclick={()=>box.close()}>Cancel</button><button class="primary" disabled={!picture} onclick={save}>Save</button></div>
 </dialog>
+<style>
+ .cropper{width:328px}
+ .cropper[open]{display:grid;gap:16px}
+ canvas{width:280px;height:280px;border-radius:var(--r-l);cursor:grab;touch-action:none}
+ canvas:active{cursor:grabbing}
+ label{display:flex;align-items:center;gap:12px}
+ label input{flex:1}
+</style>

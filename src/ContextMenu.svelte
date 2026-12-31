@@ -6,6 +6,7 @@
 <script lang="ts">
  import {ChevronRight} from '@lucide/svelte';
  import {tick} from 'svelte';
+ import {pop,unroll} from './motion';
  let {items,x,y,close,head,quick=[]}:{items:Item[];x:number;y:number;close:()=>void;head?:Head;quick?:Item[]}=$props();
  let box:HTMLDivElement,left=$state(0),top=$state(0),open=$state(''),flip=$state(false),rise=$state(false),inline=$state(false);
  // Keep the menu, and any flyout, inside the window.
@@ -32,14 +33,14 @@
  }
 </script>
 <svelte:window onkeydown={keys}/>
-<div class={['popup ctx',{inline}]} role="menu" tabindex="-1" bind:this={box} style:left={`${left}px`} style:top={`${top}px`}>
+<div class={['popup ctx',{inline}]} role="menu" tabindex="-1" bind:this={box} style:left={`${left}px`} style:top={`${top}px`} in:unroll out:pop={{ms:120}}>
  {#if head}
   <div class="menuhead">{#if head.image}<img src={head.image} alt=""/>{/if}<span><strong class="cut">{head.title}</strong><small class="cut">{head.sub}</small></span></div>
  {/if}
  {#if quick.length}
   <div class="quick">
    {#each quick as item}
-    <button role="menuitem" title={item.key?`${item.label} (${item.key})`:item.label} aria-label={item.label} onpointerenter={()=>open=''} onclick={()=>choose(item)}>{#if item.icon}<item.icon size={19}/>{/if}<span>{item.short??item.label}</span></button>
+    <button role="menuitem" title={item.key?`${item.label} (${item.key})`:item.label} aria-label={item.label} onpointerenter={()=>open=''} onclick={()=>choose(item)}>{#if item.icon}<item.icon size={18}/>{/if}<span>{item.short??item.label}</span></button>
    {/each}
   </div>
  {/if}
@@ -47,13 +48,13 @@
   {#if item.line}<hr/>{/if}
   <div class="entry" role="none" onpointerenter={()=>open=item.sub?item.label:''}>
    <button role="menuitem" disabled={item.off} aria-haspopup={item.sub?'menu':undefined} onclick={()=>choose(item)}>
-    <span class="glyph">{#if item.icon}<item.icon size={17}/>{/if}</span><span class="cut">{item.label}</span>
-    {#if item.key}<kbd>{item.key}</kbd>{/if}{#if item.sub}<ChevronRight size={15}/>{/if}
+    <span class="glyph">{#if item.icon}<item.icon size={16}/>{/if}</span><span class="cut">{item.label}</span>
+    {#if item.key}<kbd>{item.key}</kbd>{/if}{#if item.sub}<ChevronRight size={16}/>{/if}
    </button>
    {#if item.sub&&open===item.label}
-    <div class={['popup flyout',{flip,rise}]} role="menu">
+    <div class={['popup flyout',{flip,rise}]} role="menu" in:pop={{x:flip?8:-8,ms:200}} out:pop={{ms:100}}>
      {#each item.sub as child}
-      <button role="menuitem" disabled={child.off} onclick={()=>choose(child)}><span class="glyph">{#if child.icon}<child.icon size={17}/>{/if}</span><span class="cut">{child.label}</span></button>
+      <button role="menuitem" disabled={child.off} onclick={()=>choose(child)}><span class="glyph">{#if child.icon}<child.icon size={16}/>{/if}</span><span class="cut">{child.label}</span></button>
      {/each}
     </div>
    {/if}

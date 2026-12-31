@@ -1,6 +1,7 @@
 <script lang="ts">
  import {onMount} from 'svelte';
  import {X,MicVocal,CalendarDays,ArrowLeftRight,Music2,BellRing,Palette} from '@lucide/svelte';
+ import {hold} from './motion';
  let {close}:{close:()=>void}=$props();
  let box:HTMLDialogElement;
  const items=[
@@ -13,20 +14,19 @@
  ] as const;
  onMount(()=>box.showModal());
 </script>
-<dialog class="whatsnew" bind:this={box} aria-label="What's new" onclose={close}>
+<dialog class="whatsnew" bind:this={box} aria-label="What's new" onclose={close} out:hold>
  <form method="dialog">
-  <h2>What's new<button class="icon" title="Close"><X size={21}/></button></h2>
+  <h2>What's new<button class="icon" title="Close"><X size={20}/></button></h2>
   <small>Cadence 1.2</small>
   <ul>{#each items as [Icon,title,text] (title)}<li><Icon size={20}/><div><strong>{title}</strong><span>{text}</span></div></li>{/each}</ul>
-  <button class="done">Got it</button>
+  <div class="dialogbuttons"><button class="primary">Got it</button></div>
  </form>
 </dialog>
 <style>
- .whatsnew{width:min(380px,calc(100vw - 28px));max-height:calc(100dvh - 40px);overflow-y:auto}
- small,span{color:var(--muted)}
- ul{list-style:none;margin:16px 0;padding:0;display:flex;flex-direction:column;gap:13px}
- li{display:flex;gap:12px;font-size:13px;line-height:1.4}
- li :global(svg){flex:none;color:var(--accent)}
- li div{display:flex;flex-direction:column}
- .done{width:100%;border:0;border-radius:999px;padding:10px;background:var(--accent);color:#111214;font-weight:700}
+ small,span{color:var(--soft)}
+ small{margin-top:-12px;font-size:13px}
+ ul{display:grid;gap:14px;margin:4px 0 0;padding:0;list-style:none}
+ li{animation:enter .4s var(--ease) backwards;animation-delay:calc(sibling-index()*40ms + 60ms);display:flex;gap:14px;font-size:13px;line-height:1.45}
+ li :global(svg){color:var(--muted)}
+ li div{display:grid}
 </style>

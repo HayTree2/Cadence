@@ -37,6 +37,8 @@ export class Playback {
  private loaded=false;
  private session=0;
  private revision=0;
+ // Where to begin a song that was given a position before it was loaded.
+ private wanted=0;
  private media?:HTMLAudioElement;
  private yt?:YT.Player;
  private vid?:HTMLVideoElement;
@@ -131,7 +133,7 @@ export class Playback {
   this.order=this.order.filter(id=>!gone.has(id));this.original=this.original.filter(id=>!gone.has(id));this.index-=before;
  }
  private release(){
-  ++this.session;clearInterval(this.poll);this.loaded=false;this.playing=false;this.position=0;
+  ++this.session;clearInterval(this.poll);this.loaded=false;this.playing=false;this.position=this.wanted=0;
   this.dropMedia();this.killVideo();
   if(this.nativeLoaded){this.nativeLoaded=false;this.enqueue(async()=>{await native('stop')})}
  }
@@ -165,6 +167,7 @@ export class Playback {
    const t=await byId(id); if(token!==this.session)return;
    if(!t)throw Error('Track no longer in the library.');
    this.current=t;this.duration=t.duration;this.playing=true;
+   if(t.duration&&this.wanted>=t.duration)this.position=this.wanted=0;
    // this.current is the reactive proxy (Svelte 5 $state); keep handing that same
    // reference around so identity checks and metadata updates hit the UI.
    if(t.source==='youtube'){const cur=this.current;void this.youtubeAudio(cur,token).catch(err=>{if(token===this.session){this.playing=false;this.loaded=false;this.notify(String(err))}});return}
@@ -173,7 +176,10 @@ export class Playback {
     resumeWebAudio();void this.media?.play().catch(e=>{if(token===this.session){this.playing=false;this.notify(String(e))}});void this.prefetchNext();return;
    }
    await native('load',this.volume,t.id);if(token!==this.session)return;
-   this.nativeLoaded=true;this.loaded=true;void this.prefetchNext();let pending=false;
+   this.nativeLoaded=true;this.loaded=true;
+   const from=this.wanted;this.wanted=0;
+   if(from){await native('seek',from);if(token!==this.session)return}
+   void this.prefetchNext();let pending=false;
    this.poll=window.setInterval(async()=>{
     if(pending||!this.playing)return;
     const rev=this.revision; pending=true;
@@ -221,7 +227,7 @@ export class Playback {
    if(path){
     try{
      await native('load',this.volume,undefined,path);if(token!==this.session)return;
-     this.nativeLoaded=true;this.loaded=true;
+     this.nativeLoaded=true;this.loaded=true;resume=this.wanted||resume;this.wanted=0;
      if(resume>0)await native('seek',resume);
      const fetched=performance.now();let sounded=false;
      const heard=()=>{if(sounded)return;sounded=true;console.log(`[yt] ${t.locator} resolve ${Math.round(resolved-started)} ms, local file ${Math.round(fetched-resolved)} ms, native first sound ${Math.round(performance.now()-started)} ms`)};
@@ -266,6 +272,7 @@ export class Playback {
    this.playing=false;this.loaded=false;this.notify('YouTube audio could not be loaded');
   };
   this.loaded=true;
+  if(this.wanted){audio.currentTime=resume=this.wanted;this.wanted=0}
   resumeWebAudio();
   try{await audio.play()}
   catch(e){
@@ -447,7 +454,11 @@ export class Playback {
  next(){if(this.order.length)this.select((this.index+1)%this.order.length)}
  previous(){if(this.position>3)this.seek(0);else if(this.order.length)this.select((this.index+this.order.length-1)%this.order.length)}
  toggle(){
-  if(!this.loaded){if(this.order.length)this.select(this.index);else if(this.current)this.start([this.current.id]);return}
+  if(!this.loaded){
+   const at=this.wanted;
+   if(this.order.length)this.select(this.index);else if(this.current)this.start([this.current.id]);
+   this.position=this.wanted=at;return;
+  }
   this.playing=!this.playing;const play=this.playing;this.revision++;
   if(this.yt){if(play)this.yt.playVideo();else this.yt.pauseVideo()}
   else if(this.media){
@@ -466,8 +477,11 @@ export class Playback {
   this.seek((live??this.position)+delta);
  }
  seek(seconds:number){
-  const t=this.current;if(!this.loaded&&t?.source!=='sample')return;
-  const s=Math.min(this.duration,Math.max(0,seconds)); this.position=s;this.revision++;resumeWebAudio();
+  const t=this.current;if(!t)return;
+  const s=Math.min(this.duration,Math.max(0,seconds)); this.position=s;
+  // Not loaded yet: remember the place, and the song begins there.
+  if(!this.loaded&&t.source!=='sample'){this.wanted=s;return}
+  this.revision++;resumeWebAudio();
   if(!this.loaded&&t){const token=this.session;this.enqueue(async()=>{if(token!==this.session)return;if(!this.loaded)await this.attach(t,token);else if(this.media)this.media.currentTime=this.position});return}
   if(this.yt)this.yt.seekTo(s,true);
   else if(this.media){this.media.currentTime=s;if(this.vid){try{this.vid.currentTime=s}catch{}}}

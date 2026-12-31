@@ -10,14 +10,17 @@
  <strong>Last.fm</strong>
  {#if lastfm.account}
   <p>Scrobbling as {lastfm.account.name}.</p>
-  <button class="textbutton" type="button" onclick={()=>run(disconnect,'Could not disconnect.')}>Disconnect</button>
+  <button class="chip" type="button" onclick={()=>run(disconnect,'Could not disconnect.')}>Disconnect</button>
  {:else if lastfm.token}
   <p>Allow Cadence on the page that opened in your browser, then press Finish.</p>
-  <button class="chip" type="button" disabled={busy} onclick={()=>run(finish,'Not approved yet. Allow it in your browser, then try again.')}>Finish</button>
-  <button class="textbutton" type="button" onclick={()=>{lastfm.token='';note=''}}>Cancel</button>
+  <div class="pair"><button class="chip" type="button" disabled={busy} onclick={()=>run(finish,'Not approved yet. Allow it in your browser, then try again.')}>Finish</button>
+  <button class="chip" type="button" onclick={()=>{lastfm.token='';note=''}}>Cancel</button></div>
  {:else}
   <p>Send what you play to your Last.fm profile.</p>
   <button class="chip" type="button" disabled={busy} onclick={()=>run(connect,'Could not reach Last.fm. Check your connection.')}>Connect Last.fm</button>
  {/if}
- {#if note}<p>{note}</p>{/if}
+ {#if note}<p role="alert">{note}</p>{/if}
 {/if}
+<style>
+ .chip{justify-self:start}
+</style>

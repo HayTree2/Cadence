@@ -3,6 +3,8 @@
 mod adblock;
 mod browse;
 mod equalizer;
+#[cfg(windows)]
+mod glide;
 mod lastfm;
 mod lyrics;
 mod newer;
@@ -74,6 +76,7 @@ pub fn run() {
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
                 adblock::install(&window);
+                glide::install(&window);
             }
             Ok(())
         })

@@ -1,20 +1,88 @@
-footer{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,42%) minmax(0,1fr);padding:0 clamp(19px,2.2vw,44px);gap:18px;background:color-mix(in srgb,var(--bar-bg) var(--bar-alpha),transparent);box-shadow:0 -8px 36px #0002;z-index:9;border-top:1px solid rgb(var(--tint) / 0.071);align-items:center}
-.now,.controls,.utilities,.timeline,.dockhead{display:flex;align-items:center}.now{gap:15px;min-width:0}.now .nowinfo{width:auto}.now .cover{width:56px;border-radius:7px}.nowinfo strong,.nowinfo small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}.nowinfo strong{font-size:15px;font-weight:660}.nowinfo small{margin-top:3px;font-size:13px;color:var(--soft);font-weight:450}.transport{display:grid;gap:6px;width:100%;max-width:700px;justify-self:center}.controls{gap:clamp(12px,1.3vw,26px);justify-content:center}.controls .skip{color:var(--text)}.controls .play{width:42px;height:42px;border-radius:50%;padding:0}.controls .play[title=Play] svg{margin-left:3px}.enabled{position:relative}.enabled:after{content:'';width:4px;height:4px;background:var(--accent);position:absolute;bottom:-2px;border-radius:50%}.timeline{gap:12px;font-size:11.5px;font-weight:500;color:var(--soft);font-variant-numeric:tabular-nums}.timeline span{min-width:30px}.timeline input{flex:1}input[type=range]{height:17px;appearance:none;background:transparent;margin:0;cursor:pointer;padding:0}input[type=range]::-webkit-slider-runnable-track{height:4px;background:linear-gradient(to right,var(--accent) var(--fill),rgb(var(--tint) / 0.204) var(--fill));border-radius:9px}input[type=range]::-webkit-slider-thumb{appearance:none;width:10px;height:10px;margin-top:-3px;background:var(--accent);border-radius:100%}input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.3)}.utilities{gap:8px;justify-content:flex-end}.utilities input{width:clamp(70px,7.4vw,142px)}.utilities .volume{margin-left:8px}.utilities .expand{margin-left:10px}.utilities .icon{color:var(--text)}.dock{display:none;position:fixed;inset:0;overflow:hidden;z-index:8;background:var(--bg);flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:calc(var(--title) + 16px) 16px calc(var(--player) + 76px)}.dock.open{display:flex}.dockhead{justify-content:center;gap:12px;max-width:100%;order:1;font-size:20px}.videohost{width:min(100%,860px,calc((100dvh - var(--title) - var(--player) - 190px)*1.77));aspect-ratio:16/9;min-width:200px;min-height:200px}.dock p{order:2;margin:0;color:var(--dim)}.focusview{position:fixed;inset:var(--title) 0 var(--player);background:var(--bg);z-index:7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}.focusview button{position:absolute;top:25px;left:30px}.focusview img{width:min(72vw,48vh,460px);aspect-ratio:1;object-fit:cover;border-radius:16px;margin-bottom:14px}.focusview p{color:var(--dim)}
-@media(max-width:1000px){footer{padding:0 16px;gap:10px}.now{gap:6px}.now .cover{width:45px}.utilities{gap:1px}.utilities .expand,.utilities .volume{margin-left:3px}.utilities input{width:62px}.nowinfo strong{font-size:14px}.nowinfo small{font-size:12px}}
-@media(max-width:759px){:root:root{--player:126px}footer{grid-template-rows:57px 62px;grid-template-columns:1fr auto;padding:4px 14px;gap:0}.now .cover{width:40px}.now .nowinfo{gap:9px}.utilities .expand{display:none}.utilities input{width:54px}.transport{grid-area:2 / 1 / 3 / 3;display:flex;flex-direction:column-reverse;gap:3px}.controls{gap:17px}.controls .play{width:36px;height:36px}.timeline{font-size:11px}.nowinfo strong{font-size:13px}.nowinfo small{font-size:11px}}
+footer{grid-column:1/-1;z-index:9;display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,44%) minmax(0,1fr);align-items:center;gap:16px;padding:0 20px 0 16px;background:color-mix(in srgb,var(--frame) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur))}
+.now,.controls,.utilities,.timeline,.dockhead{display:flex;align-items:center}
+.now{gap:8px;min-width:0}
+.nowinfo{gap:12px;justify-content:flex-start;border-radius:var(--r-m);padding-right:8px}
+.nowinfo:disabled{opacity:1;cursor:default}
+.now .cover{width:52px;border-radius:var(--r-m)}
+.nowinfo :is(strong,small){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.nowinfo strong{font-size:14px;font-weight:600}
+.nowinfo small{color:var(--soft)}
+.transport{display:grid;gap:4px;min-width:0}
+.controls{justify-content:center;gap:8px}
+.controls .skip{color:var(--text)}
 
-/* Song screen: the wallpaper blurred behind the video, and the player bar as a floating card. */
-.dockblur{position:absolute;inset:-90px;z-index:-1;background:center/cover;filter:blur(22px) brightness(.6)}
-.dock .icon{color:#fff}
+/* The signature: round when paused, scalloped while music plays. */
+.play{position:relative;isolation:isolate;width:44px;height:44px;margin:0 4px;border-radius:22px;color:var(--on-accent)}
+.play::before{content:'';position:absolute;inset:-2px;z-index:-1;background:var(--accent);clip-path:var(--disc);transition:clip-path .45s var(--ease),background-color .16s}
+.play.live::before{clip-path:var(--scallop)}
+.play:not(.live) svg{margin-left:2px}
+@media(hover:hover){
+ .play:hover::before{background:color-mix(in oklab,var(--accent) 86%,var(--on-art))}
+}
+
+.timeline{gap:12px;color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}
+.timeline>span:not(.seek){min-width:32px}
+.timeline>span:first-child{text-align:right}
+.seek{flex:1;display:flex;min-width:0}
+.timeline input{width:100%}
+
+.utilities{justify-content:flex-end;gap:2px;min-width:0}
+.utilities input{width:clamp(64px,7.4vw,120px);margin:0 8px 0 4px}
+
+/* Song screen: the artwork fills the window, blurred, and the player floats over it. */
+:is(.dock,.focusview,.lyrics){color:var(--on-art);background:var(--art-bg)}
+:is(.dock,.focusview,.lyrics,.closelyrics) .icon,.icon.closelyrics{color:var(--on-art)}
+.dockblur{position:absolute;inset:-90px;z-index:-1;background:center/cover;filter:blur(48px) saturate(1.2) brightness(.42)}
+.dock{display:none;position:fixed;inset:0;z-index:8;overflow:hidden;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:calc(var(--title) + 16px) 16px 168px}
+.dock.open{display:flex;animation:fade .3s}
+.dockhead{order:1;justify-content:center;gap:12px;max-width:100%}
+.videohost{width:min(100%,960px,calc((100dvh - var(--title) - 260px)*1.77));aspect-ratio:16/9;min-width:200px;min-height:200px;border-radius:var(--r-l);overflow:hidden}
 /* The frame is three videos tall and clipped, which leaves YouTube's title, links and logo out of view. */
-.dock:not(.own) .videohost{position:relative;overflow:hidden;cursor:pointer}
+.dock:not(.own) .videohost{position:relative;cursor:pointer}
 .dock:not(.own) .videohost iframe{position:absolute;left:0;top:-100%;height:300%;pointer-events:none}
-/* Non-Windows video view: a muted video stream synced to the audio, shown as-is. */
-.videohost video{display:block;width:100%;height:100%;object-fit:contain;background:#000}
-footer.stage{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(860px,calc(100% - 32px));grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:10px 18px;padding:16px 22px;border:1px solid rgb(var(--tint) / .12);border-radius:24px;backdrop-filter:blur(22px);background:color-mix(in srgb,var(--bar-bg) 62%,transparent)}
-footer.stage .transport{grid-area:1 / 1 / 2 / 3;max-width:none}
-@media(max-width:759px){footer.stage{padding:10px 14px;bottom:10px}}
-.closelyrics{position:fixed;top:calc(var(--title) + 14px);left:24px;z-index:9;color:#fff}
-.closelyrics{color:#fff!important}
-/* On a phone the video sits in the middle of the screen, with the hide arrow under it. */
-@media(max-width:759px){.dock{padding-top:calc(var(--player) + 76px)}.dock .videohost{margin-top:46px}}
+/* Without the embed, a muted video stream runs in step with the audio. */
+.videohost video{display:block;width:100%;height:100%;object-fit:contain;background:var(--art-bg)}
+.focusview{position:fixed;inset:0;z-index:7;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(var(--title) + 24px) 24px 168px;text-align:center}
+.focusview>.icon,.closelyrics{position:fixed;top:calc(var(--title) + 12px);left:16px;z-index:9;width:44px;height:44px}
+.focusview img{width:min(76vw,48dvh,440px);aspect-ratio:1;object-fit:cover;border-radius:var(--r-xl)}
+/* The old picture stays underneath while the next one fades in over it. */
+.sleeve{display:grid}
+.sleeve>*{grid-area:1/1}
+.focusview .sleeve{margin-bottom:24px}
+.focusview :is(h2,p),.now .cut{animation:enter .4s var(--ease) backwards}
+.now .cut{--from:0 8px}
+.focusview h2{animation-delay:.05s}
+.focusview p{animation-delay:.1s}
+/* A song without artwork still gets a sleeve. */
+:is(.focusview,.lyrics) .sleeve svg{width:min(76vw,38dvh,320px);height:auto;aspect-ratio:1;padding:min(24vw,12dvh,100px);border-radius:var(--r-xl);background:rgb(248 246 247 / .08);color:var(--art-soft)}
+.focusview h2{max-width:24ch;font-size:clamp(24px,3.2vw,36px);letter-spacing:-.01em;overflow-wrap:anywhere}
+.focusview p{margin-top:4px;color:var(--art-soft);font-size:15px}
+footer.stage{--text:var(--on-art);--soft:var(--art-soft);--lead:var(--on-art);--tonal:rgb(248 246 247 / .2);--tonal-high:rgb(248 246 247 / .28);--on-tonal:var(--on-art);--well:rgb(248 246 247 / .12);--rail:rgb(248 246 247 / .26);--accent:var(--on-art);--on-accent:var(--art-bg);
+ position:fixed;left:50%;bottom:20px;z-index:8;transform:translateX(-50%);width:min(760px,calc(100% - 32px));grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;padding:16px 20px;border-radius:var(--r-xl);color:var(--text);background:rgb(13 12 13 / .5);backdrop-filter:blur(24px)}
+footer{animation:fade .3s}
+footer.stage{--from:0 40px;animation:enter .45s var(--ease)}
+footer.stage .transport{grid-area:1/1/2/3}
+@media(hover:hover){
+ :is(.dock,.focusview,.closelyrics) .icon:hover:not(:disabled),.icon.closelyrics:hover{background:rgb(248 246 247 / .14);color:var(--on-art)}
+}
+
+@media(max-width:1040px){
+ footer:not(.stage){grid-template-columns:minmax(0,1fr) minmax(280px,40%) auto;gap:8px;padding:0 12px}
+ .utilities input{width:64px;margin-right:4px}
+}
+/* A phone gets a short bar with the timeline along its top edge. Everything else is on the song screen. */
+@media(max-width:759px){
+ footer:not(.stage){position:relative;grid-template-columns:minmax(0,1fr) auto;padding:0 8px 0 12px;border-radius:var(--r-l) var(--r-l) 0 0;background:var(--well)}
+ footer:not(.stage) :is(.utilities,.timeline>span:not(.seek),.controls>:is(:first-child,:last-child,.skip:nth-child(2))){display:none}
+ footer:not(.stage) .timeline{position:absolute;inset:-9px 20px auto}
+ .now{gap:4px}
+ .now .cover{width:44px}
+ footer.stage{bottom:calc(12px + env(safe-area-inset-bottom));padding:16px;width:calc(100% - 24px)}
+ footer.stage .now{grid-area:2/1/3/3}
+ footer.stage .now .cover{display:none}
+ footer.stage .nowinfo{flex:1;min-height:44px}
+ footer.stage .utilities{grid-area:3/1/4/3;justify-content:space-between}
+ footer.stage .utilities input{flex:1;width:auto}
+ .dock,.focusview{padding-bottom:260px}
+ .focusview img{width:min(76vw,38dvh)}
+}

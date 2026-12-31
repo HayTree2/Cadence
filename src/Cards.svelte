@@ -6,19 +6,22 @@
 <div class={['cards',{people:kind==='artists',albums:kind==='albums'}]}>
  {#each cards as card (card.id)}
   <button onclick={()=>open(card)}>
-   <span class="art">{#if card.image}<img src={card.image} alt="" loading="lazy" referrerpolicy="no-referrer"/>{:else if kind==='artists'}<UserRound size={34}/>{:else if kind==='albums'}<Disc3 size={34}/>{:else}<ListMusic size={34}/>{/if}</span>
+   <span class="art">{#if card.image}<img src={card.image} alt="" loading="lazy" referrerpolicy="no-referrer"/>{:else if kind==='artists'}<UserRound size={40}/>{:else if kind==='albums'}<Disc3 size={40}/>{:else}<ListMusic size={40}/>{/if}</span>
    <strong>{card.title}</strong>{#if card.subtitle}<small>{card.subtitle}</small>{/if}
   </button>
  {/each}
 </div>
 <style>
- .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin:12px 0 22px}
- button{display:flex;flex-direction:column;gap:6px;align-items:stretch;text-align:left;padding:10px;border-radius:12px;background:color-mix(in srgb,var(--raised) 65%,transparent);min-width:0}
- button:hover{background:var(--raised)}
- .art{display:grid;place-items:center;aspect-ratio:1;border-radius:9px;overflow:hidden;background:var(--bg)}
- .people .art{border-radius:50%}.people button{text-align:center}
- img{width:100%;height:100%;object-fit:cover}
+ .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;margin:12px -12px 24px}
+ button{display:grid;align-content:start;justify-content:stretch;gap:0;padding:12px;border-radius:var(--r-xl)}
+ .art{display:grid;place-items:center;aspect-ratio:1;margin-bottom:12px;border-radius:16px;overflow:hidden;background:var(--high);color:var(--muted)}
+ button{animation:enter .4s var(--ease) backwards;animation-delay:calc(min(sibling-index() - 1,14)*30ms)}
+ .people .art{border-radius:50%}
+ .people button{text-align:center}
+ img{width:100%;height:100%;object-fit:cover;transition:scale .5s var(--ease)}
  /* A release's picture is a video frame with the cover in the middle. */
  .albums img{transform:scale(1.34)}
- strong,small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}small{opacity:.7}
+ strong{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:500;line-height:1.35}
+ small{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+ @media(hover:hover){button:hover{background:var(--well)}button:hover img{scale:1.05}}
 </style>

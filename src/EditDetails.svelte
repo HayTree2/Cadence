@@ -1,5 +1,6 @@
 <script lang="ts">
  import {onMount} from 'svelte';
+ import {hold} from './motion';
  import {Music2,Upload,X,ListChecks} from '@lucide/svelte';
  import {art,query,albumOrder,type Track} from './library';
  import {billing,billed,plain} from './credit';
@@ -54,12 +55,12 @@
  }
  function choose(){const file=picker.files?.[0];picker.value='';if(file)cropping=file}
 </script>
-<dialog class="details" bind:this={box} aria-label="Edit details" onclose={()=>done(changed)}>
+<dialog class="details" bind:this={box} aria-label="Edit details" onclose={()=>done(changed)} out:hold>
  <form onsubmit={e=>{e.preventDefault();save()}}>
-  <h2>{one?'Edit details':`Edit ${tracks.length} songs`}<button class="icon" title="Close" type="button" onclick={()=>box.close()}><X size={21}/></button></h2>
+  <h2>{one?'Edit details':`Edit ${tracks.length} songs`}<button class="icon" title="Close" type="button" onclick={()=>box.close()}><X size={20}/></button></h2>
   <div class="picture">
    <span class="cover">{#if picture||(one&&one.art)}<img src={picture||art(one!)} alt=""/>{:else}<Music2 size={28}/>{/if}</span>
-   <button type="button" class="chip" onclick={()=>picker.click()}><Upload size={15}/>Change picture</button>
+   <button type="button" class="chip" onclick={()=>picker.click()}><Upload size={16}/>Change picture</button>
   </div>
   <input type="file" accept="image/*" hidden bind:this={picker} onchange={choose}/>
   {#if one}<label>Title<input bind:value={title} maxlength="200"/></label>{/if}
@@ -69,13 +70,13 @@
   <label>Album<input bind:value={album} maxlength="200" placeholder={one?'':'Leave empty to keep each one'}/></label>
   <label>Year<input bind:value={year} inputmode="numeric" maxlength="4" pattern={'\\d{4}'} title="Four digits, such as 2007" placeholder={one?'':'Leave empty to keep each one'}/></label>
   {#if one}
-   <button type="button" class="chip" onclick={()=>picking=!picking} aria-expanded={picking}><ListChecks size={15}/>Apply to other songs{others.size?` (${others.size})`:''}</button>
+   <button type="button" class="chip" onclick={()=>picking=!picking} aria-expanded={picking}><ListChecks size={16}/>Apply to other songs{others.size?` (${others.size})`:''}</button>
    {#if picking}
     <p>Ticked songs get this artist, album, year and picture. Titles and features stay as they are.</p>
     <div class="pickbar"><input aria-label="Find songs" placeholder="Find songs" bind:value={find}/><button type="button" class="chip" onclick={all}>Tick all shown</button>{#if others.size}<button type="button" class="chip" onclick={()=>others=new Map()}>Clear</button>{/if}</div>
     <div class="picks">
      {#each shown as t (t.id)}
-      <label class="pick"><input type="checkbox" checked={others.has(t.id)} onchange={()=>toggle(t)}/><span class="cut">{t.title}<small>{t.artist} · {t.album}</small></span></label>
+      <label class="pick"><input type="checkbox" checked={others.has(t.id)} onchange={()=>toggle(t)}/><span class="cut">{t.title}<small><span>{t.artist}</span><span>{t.album}</span></small></span></label>
      {/each}
     </div>
    {/if}
@@ -90,9 +91,15 @@
 </dialog>
 {#if cropping}<Cropper file={cropping} {fail} done={cover=>{cropping=undefined;if(cover)picture=cover}}/>{/if}
 <style>
- .picture{display:flex;align-items:center;gap:14px}.picture .cover{width:84px;border-radius:10px}
- .dialogbuttons{gap:8px;flex-wrap:wrap;align-items:center}
- .pickbar{display:flex;gap:8px;align-items:center}.pickbar input{flex:1;min-width:0;margin:0}
- .picks{max-height:220px;overflow:auto;display:flex;flex-direction:column}
- .pick{display:flex;flex-direction:row;align-items:center;gap:10px;margin:0;padding:5px 2px;flex:none}.pick input{width:16px;height:16px;flex:none;margin:0;accent-color:var(--accent)}.pick small{display:block;opacity:.7}
+ .details{width:min(480px,calc(100vw - 32px))}
+ .picture{display:flex;align-items:center;gap:16px}
+ .picture .cover{width:88px;border-radius:var(--r-l)}
+ form>.chip{justify-self:start}
+ .pickbar{display:flex;gap:8px;align-items:center}
+ .pickbar input{flex:1;min-width:0}
+ .picks{max-height:220px;overflow:auto;display:grid}
+ .pick{display:flex;align-items:center;gap:12px;min-height:48px;font-weight:500}
+ .pick input{width:18px;height:18px;flex:none;margin:2px}
+ small{display:block;color:var(--soft);font-weight:400}
+ small span+span{margin-left:10px}
 </style>

@@ -1,6 +1,5 @@
 import { mount } from 'svelte';
-import '@fontsource-variable/dm-sans';
-import '@fontsource-variable/manrope';
+import '@fontsource-variable/google-sans-flex/wdth.css';
 import './style.css';
 import App from './App.svelte';
 

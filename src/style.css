@@ -1,170 +1,516 @@
 @import './player.css';
-:root{--title:0px;color-scheme:dark;--accent:#e06c75;--line:rgb(var(--tint) / 0.071);--dim:#a2a5aa;--muted:#8b8e95;--side:clamp(220px,18.3vw,272px);--player:96px;--pad:clamp(24px,2.65vw,58px);font-family:'DM Sans Variable','Segoe UI',sans-serif;font-size:14px;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
-*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#37383a transparent}
-body,#app{margin:0;height:100dvh;overflow:hidden}#app{padding-top:var(--title);display:grid;grid-template-columns:var(--side) minmax(0,1fr);grid-template-rows:minmax(0,1fr) var(--player);background:var(--bg)}
-button,input,select{font:inherit;color:inherit;background:none;border:0;min-width:0}button{display:flex;align-items:center;justify-content:center;gap:9px;padding:0;cursor:pointer;transition:background .16s,color .16s,transform .16s;text-align:left}button:disabled{cursor:default;opacity:.43}button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}button:active:not(:disabled){transform:scale(.975)}svg{flex-shrink:0}h1,h2,h3,p{margin:0}h1,h2,.brand{font-family:'Manrope Variable',sans-serif;letter-spacing:-.04em}h2{font-size:25px;font-weight:780;line-height:1.35}.icon{flex:none;color:var(--dim);width:30px;height:32px;border-radius:8px}.icon:hover:not(:disabled),.textbutton:hover,.folder:hover{color:var(--text);background:rgb(var(--tint) / 0.039)}.cut{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.accent,.enabled,.active .trackname{color:var(--accent)!important}
-aside{background:color-mix(in srgb,var(--side-bg) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur));border-right:1px solid var(--line);display:flex;flex-direction:column;padding:0 17px;font-size:14px;font-weight:550;color:var(--soft);min-height:0}.brand{height:90px;flex:none;justify-content:flex-start;padding:0 12px;color:var(--text);font-size:24px;font-weight:800;gap:10px;letter-spacing:-1px}.brand svg{width:32px;height:34px;flex:none}nav,.lists{display:flex;flex-direction:column;gap:5px}nav button,.lists button,.create{justify-content:flex-start;border-radius:9px;gap:13px;padding:0 15px;height:44px;flex:none}aside button:not(.brand):hover{color:var(--text);background:rgb(var(--tint) / 0.035)}aside .selected,aside .selected:hover{background:color-mix(in srgb,var(--accent) 9%,transparent)!important;color:var(--accent)!important;font-weight:650}nav .selected svg{fill:color-mix(in srgb,var(--accent) 13%,transparent)}.playlists{margin:24px 0 0;padding:24px 0 12px;border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0;flex:1}.playlists h3{text-transform:uppercase;font-size:11px;letter-spacing:.14em;color:var(--muted);padding:0 14px 15px;font-weight:750}.create{background:var(--raised);color:var(--text);font-size:13.5px;gap:10px;height:39px;border:1px solid rgb(var(--tint) / 0.047);margin-bottom:13px}.lists{overflow:auto;gap:3px}.lists button{font-weight:500;padding:0 10px;gap:12px;height:47px}.cover{display:grid;place-items:center;flex:none;width:34px;aspect-ratio:1;border-radius:5px;overflow:hidden;background:var(--chip);color:var(--soft)}.cover img{width:100%;height:100%;object-fit:cover}.settings{padding:15px 6px 17px;margin-top:auto;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:5px}.settings button:first-child{padding:8px;gap:12px;border-radius:8px}
-.workspace{display:flex;min-height:0;min-width:0;flex-direction:column}header{height:84px;flex:none;display:flex;align-items:center;gap:24px;padding:0 var(--pad)}.history{display:flex;gap:6px;margin-left:-6px}.history .icon{color:var(--text)}.hamburger{display:none}.search{height:41px;display:flex;align-items:center;gap:10px;padding:0 12px 0 15px;flex:1;max-width:464px;background:var(--raised);color:var(--soft);border-radius:11px;border:1px solid rgb(var(--tint) / 0.043);min-width:0}.search:focus-within,dialog input:focus,.connect input:focus{border-color:color-mix(in srgb,var(--accent) 55%,transparent);outline:none}.search input{flex:1;outline:0;color:var(--text);padding:0;font-size:13.5px}.search input::placeholder{color:var(--soft)}kbd{font-family:inherit;color:var(--soft);border:1px solid rgb(var(--tint) / 0.129);border-radius:5px;padding:2px 6px;font-size:11px;white-space:nowrap}.folder{margin-left:auto;border:1px solid rgb(var(--tint) / 0.133);height:39px;border-radius:10px;padding:0 15px;color:var(--text);font-size:13.5px;font-weight:600;background:var(--raised);flex:none}.folder svg{color:var(--accent)}
-main{overflow:auto;position:relative;padding:1px var(--pad) 20px;flex:1;overflow-anchor:none}.hero{isolation:isolate;position:relative;background-size:100% 100%;background-position:center;height:clamp(212px,min(19.8vw,29vh),320px);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:0 clamp(26px,3vw,56px);background-color:#163b3a}.hero:before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(6,22,24,.87),rgba(10,30,31,.58) 28%,transparent 63%),linear-gradient(0deg,#07191e40,transparent 55%);z-index:-1;box-shadow:inset 0 0 0 1px #ffffff0d;border-radius:inherit}.eyebrow{display:flex;align-items:center;gap:8px;text-transform:uppercase;letter-spacing:.145em;color:var(--accent);font-size:11px;font-weight:750}h1{font-size:clamp(44px,min(5vw,7.4vh),82px);font-weight:800;line-height:1.18;letter-spacing:-.055em;color:var(--text);margin:7px 0;max-width:96%}h1 button{letter-spacing:inherit;display:block;max-width:100%}.hero p{font-size:14px;color:#e0e5e5;font-weight:500}.hero p b{margin:0 6px;font-size:11px}.actions{display:flex;gap:12px;margin-top:clamp(18px,2.8vh,32px)}.primary,.play{background:var(--accent);color:#111609;font-weight:750;border-radius:24px;padding:0 23px;height:41px}.primary:hover,.play:hover{background:color-mix(in srgb,var(--accent),white 25%);transform:scale(1.025)}.round{background:#10141569;border:1px solid #ffffff52;width:41px;height:41px;border-radius:50%;color:white}.round:hover{background:#232d2ea1;border-color:#fff}.slides,.arrows{position:absolute;display:flex;align-items:center}.arrows{bottom:20px;right:23px;gap:9px}.arrows button{height:32px;width:32px;border-color:#ffffff42;background:#121e207d}.arrows button:hover{background:#131818}.slides{bottom:14px;left:50%;transform:translateX(-50%);gap:1px}.slides button{height:22px;padding:0 3px}.slides button:after{content:'';width:6px;height:6px;background:#ffffff70;border-radius:12px}.slides button.here:after{background:var(--accent);width:20px}.slides button:hover:after{background:white}
-.sectionhead{display:flex;gap:10px;align-items:center;margin:12px 0 11px}.hero+.sectionhead,.connect+.sectionhead{margin-top:27px}.count{font-size:12px;font-weight:600;border-radius:7px;padding:3px 8px;color:var(--soft);background:rgb(var(--tint) / 0.063)}.filters{display:flex;align-items:center;gap:12px;margin-left:auto}.filters label{height:33px;border:1px solid rgb(var(--tint) / 0.09);display:flex;gap:8px;align-items:center;border-radius:8px;padding:0 11px;color:var(--text);position:relative;font-weight:500;font-size:12.5px;white-space:nowrap;background:rgb(var(--tint) / 0.012)}.filters label:hover{background:rgb(var(--tint) / 0.039)}.filters label svg{color:var(--soft)}.filters select{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}.filters label:focus-within{outline:1px solid var(--accent)}option{background:var(--panel)}
-.columns{display:grid;align-items:center;grid-template-columns:4.6% minmax(0,1.48fr) minmax(0,1fr) minmax(0,1fr) minmax(105px,.64fr) 5.8% 7% 4.8%;padding:0 6px}.columns>span{min-width:0;padding-right:12px}.columns>span:is(.idx,.time,:nth-child(6),:last-child){display:flex;align-items:center;justify-content:center;padding:0}.headings{position:sticky;top:-1px;background:var(--bg);border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--soft);height:40px;z-index:3}.headings>span{letter-spacing:.02em}.rowspace{position:relative}.song{position:absolute;inset-inline:0;color:var(--soft);font-size:13.5px;font-weight:450;border-bottom:1px solid rgb(var(--tint) / 0.031)}.song:hover,.song:focus-within{background:rgb(var(--tint) / 0.031);border-radius:9px}.song.active{background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:9px;border-color:transparent}.idx button{color:var(--soft);height:34px;width:32px;font-size:13px}.idx button svg,.song:hover .idx button>span{display:none}.song:hover .idx button svg{display:block}.active .idx button{color:var(--accent)}.bars{display:flex;gap:2px;align-items:center;height:17px}.bars i{height:42%;width:2.5px;border-radius:2px;background:var(--accent)}.bars i:nth-child(2){height:98%;animation-delay:-.4s}.bars i:nth-child(3){height:73%;animation-delay:-.8s}.bars i:nth-child(4){height:55%;animation-delay:-.2s}.bars.live i{animation-name:pulse;animation-duration:.65s;animation-iteration-count:infinite;animation-direction:alternate}@keyframes pulse{from{transform:scaleY(.4)}to{transform:scaleY(1.1)}}.trackname,.nowinfo{gap:13px;justify-content:flex-start;width:100%;color:var(--text);font-weight:600;font-size:14px}.trackname small{display:none}.trackname .cover{width:38px}.badge{display:inline-flex;align-items:center;gap:5px;color:var(--soft);background:var(--chip);font-size:11px;font-weight:550;padding:3px 8px;border-radius:6px}.badge.yt{color:#ffa7a7;background:#de363624}.song .time{font-variant-numeric:tabular-nums;font-size:13px}.song .icon{color:var(--soft)}.empty{padding:70px 15px;display:grid;justify-items:center;gap:14px;color:var(--dim);text-align:center}
-.connect{background:var(--raised);border-radius:16px;padding:24px}.connect h2,.connect form,.shortcut,dialog h2{display:flex;align-items:center;gap:12px}.connect h2 svg{color:#ff7474}.connect form{margin:18px 0 12px}.connect form input{flex:1}.connect p,dialog p{color:var(--dim);line-height:1.55;font-size:13px}.connect p button{display:inline}dialog{width:min(400px,92vw);padding:24px;border-radius:16px;border:1px solid rgb(var(--tint) / 0.102);background:var(--panel);color:var(--text)}dialog::backdrop,.veil{background:#0009}dialog h2,.shortcut{justify-content:space-between}dialog h2{font-size:22px}dialog form,dialog label{display:grid;gap:16px;min-width:0}dialog form{grid-template-columns:minmax(0,1fr)}dialog label{gap:8px}dialog input,.connect input{width:100%;border-radius:9px;border:1px solid rgb(var(--tint) / 0.125);padding:12px;background:var(--bg)}.dialogbuttons{display:flex;justify-content:flex-end;margin-top:4px}.textbutton{justify-self:start}.popup,.toast{position:fixed;z-index:18;background:var(--panel);border:1px solid rgb(var(--tint) / 0.086);border-radius:12px;box-shadow:0 12px 40px #0006;padding:6px}.popup{width:220px;max-height:min(300px,85vh);overflow:auto}.popup button{padding:10px 12px;justify-content:flex-start;width:100%;border-radius:7px;gap:11px;font-size:13px}.popup button:hover{background:rgb(var(--tint) / 0.047)}.toast{left:50%;transform:translateX(-50%);bottom:calc(var(--player) + 16px);padding:12px 17px;max-width:90%;width:max-content;overflow-wrap:anywhere}.toast:active:not(:disabled){transform:translateX(-50%)}
-@media(max-height:750px){.brand{height:72px}.playlists{margin-top:14px;padding-top:15px}header{height:70px}.hero+.sectionhead{margin-top:18px}.lists button{height:43px}nav button{height:39px}.hero{height:200px}h1{font-size:44px}}
-@media(max-width:1120px){:root{--side:210px;--pad:22px}.columns{grid-template-columns:4.8% 1.45fr 1fr 1fr 80px 5.6% 7% 5%}.columns>span{padding-right:6px}aside{padding:0 12px}.hero{background-size:cover;background-position:60% center}.trackname{gap:10px}.badge{padding:3px 6px}.badge.yt svg{display:none}}
-@media(max-width:960px){.album{display:none}.columns{grid-template-columns:6% 1.5fr 1fr 82px 7% 9% 6%}.history{display:none}header{gap:14px}.filters{gap:6px}.sectionhead{gap:7px}.filters label{padding:0 7px;gap:5px}.sectionhead h2{font-size:22px}.folder{padding:0 10px}.arrows{right:12px;bottom:14px}.hero{background-position:70% center}.trackname .cut,.song{font-size:13px}}
-@media(max-width:850px){.artist{display:none}.trackname small,.nowinfo small{display:block;color:var(--soft);font-size:12px;margin-top:3px;font-weight:450;overflow:hidden;text-overflow:ellipsis}.columns{grid-template-columns:7% 1fr 80px 8% 10% 7%}.filters .sort span,.filters .sort svg:last-of-type{display:none}.sort{width:34px;justify-content:center}.slides{left:auto;right:15px;transform:none;bottom:48px}}
-@media(max-width:759px){:root{--side:0px;--pad:17px}.workspace{grid-column:2;grid-row:1}aside{display:none}aside.visible{display:flex;position:fixed;inset:0 auto 0 0;width:234px;z-index:21}.veil{position:fixed;inset:0;z-index:20}.hamburger{display:flex}.folder span,kbd{display:none}.shortcut kbd{display:inline-block}header{gap:10px;height:70px}.hero{background-position:66% center}.connect{padding:16px}.connect form{flex-wrap:wrap}.connect form input{min-width:100%}.sectionhead h2{font-size:20px}}
-@media(max-width:515px){:root{--pad:12px}.columns{grid-template-columns:0 1fr 62px 34px 44px 28px;padding:0 0 0 5px}.idx{visibility:hidden}.badge{font-size:10px}.badge svg{display:none}.filters label{font-size:11px}.sectionhead{gap:6px}.count{padding:2px 6px}.search{padding:0 9px;gap:7px}.search input{font-size:12px}.hero{border-radius:14px;height:192px;padding:0 18px}.hero:before{background:linear-gradient(90deg,#08191adb,transparent 97%)}.hero h1{font-size:37px}.hero .eyebrow{font-size:9px}.hero p{font-size:12px}.actions .primary{height:37px;padding:0 17px}.actions .round{height:37px;width:37px}.hero+.sectionhead{margin-top:20px}.headings{font-size:11px}.trackname .cover{width:34px}.song .time{font-size:12px}.slides{bottom:44px;right:11px}.arrows{bottom:12px}.trackname{gap:7px}.filters label{height:30px}}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 
-:root{--bg:#111214;--side-bg:#0c0d0f;--raised:#1b1c1f;--panel:#1d1e22;--chip:#262729;--bar-bg:#191a1d;--text:#f2f3f4;--soft:#a8abb2;--tint:255 255 255;--side-alpha:100%;--side-blur:0px;--bar-alpha:100%;color:var(--text);background:var(--bg)}
-:root[data-scheme=light]{color-scheme:light;--bg:#f6f6f4;--side-bg:#ebebe8;--raised:#ffffff;--panel:#ffffff;--chip:#e6e6e3;--bar-bg:#ffffff;--text:#1b1d20;--soft:#565a62;--dim:#5a5e66;--muted:#6b6f77;--tint:0 0 0}
-:root[data-scheme=light] :is(.accent,.enabled,.active .trackname,aside .selected,.folder svg,.active .idx button){color:var(--accent)!important}
-:root[data-scheme=light] .badge.yt{color:#a82a2a}
-#app{background:transparent}body{background:var(--bg)!important}
-.hero h1{color:#fff}
-:root[data-image] body{background:transparent!important}
-:root[data-image] .headings{background:color-mix(in srgb,var(--bg) 88%,transparent)}
-.backdrop{position:fixed;inset:0;z-index:-1;overflow:hidden;background:var(--bg)}.backdrop div{position:absolute;background-size:cover;background-position:center}.backdrop i{position:absolute;inset:0;background:var(--bg)}
-.particles{position:fixed;pointer-events:none;z-index:6;width:100%}.particles.page{inset:0;height:100%}
-.appearance{position:fixed;top:var(--title);right:0;bottom:var(--player);width:min(460px,100vw);overflow:auto;z-index:15;background:var(--bg);border-left:1px solid var(--line);box-shadow:-12px 0 40px #0005;padding:18px;display:flex;flex-direction:column;gap:12px}
-.appearance h2{display:flex;justify-content:space-between;align-items:center;font-size:21px}.appearance h3{font-size:13px;margin-top:6px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;flex:none}
-.setrow{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}.setrow:last-child{border:0}.setrow>span:first-child{display:grid;gap:3px;min-width:0;flex:1}.setrow strong{font-size:13.5px}.setrow small{font-size:12px;color:var(--dim);line-height:1.45}.setrow.stack{flex-direction:column;align-items:stretch}.setrow.off{opacity:.45}
-.control{display:flex;align-items:center;gap:10px}.control input[type=range]{width:130px}.control output{font-size:11.5px;width:38px;text-align:right;color:var(--dim)}.control .preview{width:72px;height:42px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}.warn{color:#ff8b8b!important}
-.pill{border:1px solid rgb(var(--tint) / .14);border-radius:9px;padding:8px 14px;font-weight:600;font-size:12.5px}.reset{align-self:flex-start;flex:none}
-.segment{display:flex;gap:3px;border:1px solid var(--line);border-radius:10px;padding:3px}.segment button{padding:6px 11px;border-radius:7px;font-size:12.5px;gap:6px}.segment .here{background:rgb(var(--tint) / .1)}
-.swatches{display:flex;flex-wrap:wrap;gap:10px}.swatches button{width:24px;height:24px;border-radius:50%}.swatches .here{outline:2px solid var(--text);outline-offset:2px}
-.setrow select{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:7px 10px;min-width:130px}
-.ctx{width:264px;max-height:none;overflow:visible;background:var(--panel);border:1px solid rgb(var(--tint) / .1);border-top:3px solid var(--accent);border-radius:16px;padding:8px}
-.menuhead{display:flex;gap:11px;align-items:center;padding:4px 4px 10px}.menuhead img{width:42px;height:42px;border-radius:10px;object-fit:cover;flex:none}.menuhead span{display:grid;min-width:0}.menuhead strong{font-size:13.5px}.menuhead small{font-size:12px;color:var(--dim)}
-.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:6px}.popup.ctx .quick button{flex-direction:column;justify-content:center;gap:5px;padding:9px 2px;font-size:11.5px;border-radius:11px;background:color-mix(in srgb,var(--accent) 14%,transparent)}
-.ctx .entry{position:relative}.ctx hr{border:0;border-top:1px solid rgb(var(--tint) / .1);margin:5px 4px}
-.popup.ctx .entry button,.popup.ctx .flyout button{border-radius:999px}
-.popup.ctx button:hover:not(:disabled),.popup.ctx button:focus-visible{background:var(--accent);color:#16090a}.popup.ctx button:hover:not(:disabled) :is(.glyph,kbd),.popup.ctx button:focus-visible :is(.glyph,kbd){color:inherit}
-.ctx .glyph{display:grid;place-items:center;width:18px;flex:none;color:var(--accent)}.ctx button .cut{flex:1}.ctx kbd{border:0;padding:0;color:var(--dim)}
-.popup.flyout{position:absolute;left:calc(100% + 6px);top:-6px;width:220px;max-height:min(300px,70vh);overflow:auto;background:var(--panel);border-radius:16px}.popup.flyout.flip{left:auto;right:calc(100% + 6px)}.popup.flyout.rise{top:auto;bottom:-6px}
-.lists button .pinned{margin-left:auto;color:var(--accent)}
-@media(max-width:759px){.shortcut kbd,.ctx kbd{display:inline-block}}
+:root{
+ color-scheme:dark;
+ --title:0px;
+ --accent:#e06c75;
+ --side-alpha:100%;
+ --side-blur:0px;
+ --head-alpha:55%;
 
-.connect{background:color-mix(in srgb,var(--raised) 45%,transparent);backdrop-filter:blur(18px)}
-.listicon{width:44px;height:44px;flex:none;padding:0;border-radius:11px;overflow:hidden;display:grid;place-items:center;background:var(--raised)}.listicon img{width:100%;height:100%;object-fit:cover}
-.titlebar{position:fixed;inset:0 0 auto 0;height:var(--title);z-index:30;display:flex;align-items:center;gap:8px;padding-left:12px;font-size:12.5px;font-weight:600;color:var(--text);user-select:none}
-.titlebar span{flex:1;align-self:stretch;display:flex;align-items:center}
-.titlebar button{width:46px;height:100%;justify-content:center}.titlebar button:hover{background:rgb(var(--tint) / .12)}.titlebar button.close:hover{background:#c42b1c;color:#fff}
-.titlebar{text-shadow:0 1px 3px rgb(0 0 0 / .35)}
-:root[data-scheme=light] .titlebar{text-shadow:none}
+ /* Every neutral leans a little toward the chosen accent. */
+ --frame:color-mix(in oklab,var(--accent) 4%,#0c0c0d);
+ --stage:color-mix(in oklab,var(--accent) 5%,#151516);
+ --well:color-mix(in oklab,var(--accent) 6%,#202021);
+ --high:color-mix(in oklab,var(--accent) 7%,#2b2b2d);
+ --tonal:color-mix(in oklab,var(--accent) 24%,#18181a);
+ --tonal-high:color-mix(in oklab,var(--accent) 32%,#1c1c1e);
+ --text:color-mix(in oklab,var(--accent) 5%,#f4f3f4);
+ --soft:color-mix(in oklab,var(--accent) 8%,#bcbabd);
+ --muted:color-mix(in oklab,var(--accent) 8%,#9a989c);
+ --on-tonal:color-mix(in oklab,var(--accent) 26%,#ffffff);
+ --on-accent:color-mix(in oklab,var(--accent) 12%,#0c0b0c);
+ --lead:var(--accent);
+ --error:#ff9a94;
+ --youtube:#ff7a72;
+ --line:color-mix(in srgb,var(--text) 9%,transparent);
+ --edge:color-mix(in srgb,var(--text) 18%,transparent);
+ --rail:color-mix(in srgb,var(--text) 30%,transparent);
+ --veil:rgb(6 5 6 / .62);
+ --float:0 12px 32px rgb(0 0 0 / .38);
+ /* Text and controls that sit on a darkened picture, whatever the theme. */
+ --on-art:#f8f6f7;
+ --art-soft:rgb(248 246 247 / .74);
+ --art-bg:#0d0c0d;
 
-/* Striped rows, light then dark, with the wallpaper showing through. */
-.song{background:rgb(150 152 160 / .26);border-bottom:0}.song.odd{background:rgb(24 25 30 / .5)}
-:root[data-scheme=light] .song{background:rgb(255 255 255 / .55)}:root[data-scheme=light] .song.odd{background:rgb(160 164 175 / .35)}
-.song{color:var(--text)}.song:hover,.song:focus-within{background:rgb(var(--tint) / .2)}
-.song.active,.song.chosen{background:color-mix(in srgb,var(--accent) 34%,rgb(24 25 30 / .45))}
-.lists button,.playlists h3,aside .lists button:hover{color:var(--accent)}
-.chip{height:33px;padding:0 11px;gap:6px;border-radius:8px;border:1px solid rgb(var(--tint) / .09);background:color-mix(in srgb,var(--raised) 70%,transparent);font-size:12.5px;font-weight:500;white-space:nowrap}
-.chip:hover:not(:disabled){background:var(--raised)}.chip.danger:not(:disabled){background:var(--accent);color:#16090a}
-.cropper{width:328px;padding:22px;text-align:center}.cropper[open]{display:flex;flex-direction:column;align-items:center;gap:14px}
-.cropper canvas{width:280px;height:280px;border-radius:14px;cursor:grab;touch-action:none}.cropper canvas:active{cursor:grabbing}
-.cropper label{display:flex;align-items:center;gap:12px;width:280px;font-size:13px}.cropper label input{flex:1}.cropper .dialogbuttons{align-self:stretch;gap:8px}
-.song[aria-selected] .idx button svg{display:block}.cropper .dialogbuttons{align-items:center}
-/* The bars move in a few steps: a smooth animation repaints the whole window 60 times a second. */
-.bars.live i{animation-timing-function:steps(3)}
-/* The sidebar panel runs to the top of the window, behind the title bar strip. */
-@media(min-width:760px){#app>aside{margin-top:calc(-1*var(--title));padding-top:var(--title)}}
-/* The local song screen sits on the blurred wallpaper, like the video's. */
-.focusview.walled{overflow:hidden;color:#fff}.focusview.walled p{color:rgb(255 255 255 / .75)}.focusview.walled button{color:#fff}
-.focusview.walled{top:0;padding-top:var(--title)}.focusview.walled button{top:calc(var(--title) + 25px)}
-/* Local songs get the same floating player card as videos, over a full-height screen. */
-.focusview,.focusview.walled{bottom:0;padding-bottom:150px}footer.stage{z-index:8}
-.popup.ctx.inline{max-height:calc(100dvh - 16px);overflow:auto}
-.popup.ctx.inline .flyout{position:static;width:auto;max-height:220px;margin:4px 0 4px 16px;box-shadow:none}
-/* On a phone the list buttons drop to a second row instead of squeezing out the title. */
-@media(max-width:515px){.sectionhead{flex-wrap:wrap}.sectionhead .filters{flex-wrap:wrap}}
+ --side:232px;
+ --bar:56px;
+ --player:84px;
+ --tabs:0px;
+ --gutter:8px;
+ --pad:clamp(16px,2.2vw,32px);
+ --controls:0px;
+ --r-s:8px;
+ --r-m:12px;
+ --r-l:20px;
+ --r-xl:28px;
+ --ease:cubic-bezier(.22,1,.36,1);
+ /* Lands with a small bounce. For things that are pressed or switched. */
+ --spring:linear(0,0.054,0.184,0.35,0.523,0.682,0.817,0.922,0.997,1.046,1.073,1.083,1.081,1.072,1.058,1.044,1.03,1.018,1.009,1.002,1);
+ --sans:'Google Sans Flex Variable','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+ --scallop:polygon(50% 0%,52.4% 0.4%,54.6% 1.4%,56.8% 2.8%,58.8% 4.2%,60.9% 5.2%,63% 5.8%,65.3% 5.9%,67.7% 5.7%,70.3% 5.6%,72.8% 5.8%,75% 6.7%,76.9% 8.2%,78.3% 10.2%,79.5% 12.5%,80.6% 14.7%,81.8% 16.7%,83.3% 18.2%,85.3% 19.4%,87.5% 20.5%,89.8% 21.7%,91.8% 23.1%,93.3% 25%,94.2% 27.2%,94.4% 29.7%,94.3% 32.3%,94.1% 34.7%,94.2% 37%,94.8% 39.1%,95.8% 41.2%,97.2% 43.2%,98.6% 45.4%,99.6% 47.6%,100% 50%,99.6% 52.4%,98.6% 54.6%,97.2% 56.8%,95.8% 58.8%,94.8% 60.9%,94.2% 63%,94.1% 65.3%,94.3% 67.7%,94.4% 70.3%,94.2% 72.8%,93.3% 75%,91.8% 76.9%,89.8% 78.3%,87.5% 79.5%,85.3% 80.6%,83.3% 81.8%,81.8% 83.3%,80.6% 85.3%,79.5% 87.5%,78.3% 89.8%,76.9% 91.8%,75% 93.3%,72.8% 94.2%,70.3% 94.4%,67.7% 94.3%,65.3% 94.1%,63% 94.2%,60.9% 94.8%,58.8% 95.8%,56.8% 97.2%,54.6% 98.6%,52.4% 99.6%,50% 100%,47.6% 99.6%,45.4% 98.6%,43.2% 97.2%,41.2% 95.8%,39.1% 94.8%,37% 94.2%,34.7% 94.1%,32.3% 94.3%,29.7% 94.4%,27.2% 94.2%,25% 93.3%,23.1% 91.8%,21.7% 89.8%,20.5% 87.5%,19.4% 85.3%,18.2% 83.3%,16.7% 81.8%,14.7% 80.6%,12.5% 79.5%,10.2% 78.3%,8.2% 76.9%,6.7% 75%,5.8% 72.8%,5.6% 70.3%,5.7% 67.7%,5.9% 65.3%,5.8% 63%,5.2% 60.9%,4.2% 58.8%,2.8% 56.8%,1.4% 54.6%,0.4% 52.4%,0% 50%,0.4% 47.6%,1.4% 45.4%,2.8% 43.2%,4.2% 41.2%,5.2% 39.1%,5.8% 37%,5.9% 34.7%,5.7% 32.3%,5.6% 29.7%,5.8% 27.2%,6.7% 25%,8.2% 23.1%,10.2% 21.7%,12.5% 20.5%,14.7% 19.4%,16.7% 18.2%,18.2% 16.7%,19.4% 14.7%,20.5% 12.5%,21.7% 10.2%,23.1% 8.2%,25% 6.7%,27.2% 5.8%,29.7% 5.6%,32.3% 5.7%,34.7% 5.9%,37% 5.8%,39.1% 5.2%,41.2% 4.2%,43.2% 2.8%,45.4% 1.4%,47.6% 0.4%);
+ --disc:polygon(50% 2.5%,52.3% 2.6%,54.5% 2.7%,56.8% 3%,59% 3.4%,61.2% 3.8%,63.4% 4.4%,65.5% 5.1%,67.7% 5.9%,69.7% 6.8%,71.8% 7.8%,73.8% 8.9%,75.7% 10%,77.6% 11.3%,79.4% 12.7%,81.1% 14.1%,82.8% 15.6%,84.4% 17.2%,85.9% 18.9%,87.3% 20.6%,88.7% 22.4%,90% 24.3%,91.1% 26.3%,92.2% 28.2%,93.2% 30.3%,94.1% 32.3%,94.9% 34.5%,95.6% 36.6%,96.2% 38.8%,96.6% 41%,97% 43.2%,97.3% 45.5%,97.4% 47.7%,97.5% 50%,97.4% 52.3%,97.3% 54.5%,97% 56.8%,96.6% 59%,96.2% 61.2%,95.6% 63.4%,94.9% 65.5%,94.1% 67.7%,93.2% 69.7%,92.2% 71.8%,91.1% 73.8%,90% 75.7%,88.7% 77.6%,87.3% 79.4%,85.9% 81.1%,84.4% 82.8%,82.8% 84.4%,81.1% 85.9%,79.4% 87.3%,77.6% 88.7%,75.7% 90%,73.8% 91.1%,71.8% 92.2%,69.7% 93.2%,67.7% 94.1%,65.5% 94.9%,63.4% 95.6%,61.2% 96.2%,59% 96.6%,56.8% 97%,54.5% 97.3%,52.3% 97.4%,50% 97.5%,47.7% 97.4%,45.5% 97.3%,43.2% 97%,41% 96.6%,38.8% 96.2%,36.6% 95.6%,34.5% 94.9%,32.3% 94.1%,30.3% 93.2%,28.2% 92.2%,26.2% 91.1%,24.3% 90%,22.4% 88.7%,20.6% 87.3%,18.9% 85.9%,17.2% 84.4%,15.6% 82.8%,14.1% 81.1%,12.7% 79.4%,11.3% 77.6%,10% 75.7%,8.9% 73.8%,7.8% 71.8%,6.8% 69.7%,5.9% 67.7%,5.1% 65.5%,4.4% 63.4%,3.8% 61.2%,3.4% 59%,3% 56.8%,2.7% 54.5%,2.6% 52.3%,2.5% 50%,2.6% 47.7%,2.7% 45.5%,3% 43.2%,3.4% 41%,3.8% 38.8%,4.4% 36.6%,5.1% 34.5%,5.9% 32.3%,6.8% 30.3%,7.8% 28.2%,8.9% 26.2%,10% 24.3%,11.3% 22.4%,12.7% 20.6%,14.1% 18.9%,15.6% 17.2%,17.2% 15.6%,18.9% 14.1%,20.6% 12.7%,22.4% 11.3%,24.3% 10%,26.2% 8.9%,28.2% 7.8%,30.3% 6.8%,32.3% 5.9%,34.5% 5.1%,36.6% 4.4%,38.8% 3.8%,41% 3.4%,43.2% 3%,45.5% 2.7%,47.7% 2.6%);
 
-/* Three featured playlists side by side, so a cover is not stretched across the page. */
-.featured{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;position:relative}
-.featured .hero{background-size:cover;background-position:center;justify-content:flex-end;padding:18px}
-.featured .hero:before{background:linear-gradient(0deg,rgb(8 6 8 / .9),rgb(8 6 8 / .45) 55%,transparent)}
-.featured .hero h1{font-size:clamp(22px,2.4vw,36px);color:#fff}.featured .hero .actions{margin-top:12px}.featured .hero p{color:#e8e8ea}
-.featured>.arrows{right:10px;top:10px;bottom:auto}
-@media(max-width:759px){.featured{gap:8px}.featured .hero{padding:10px}.featured .eyebrow,.featured .hero p,.featured .actions .round{display:none}.featured .hero h1{font-size:17px}.featured .actions .primary{padding:0 10px;font-size:12px}}
-.hero+.top>.sectionhead,.featured+.top>.sectionhead{margin-top:27px}
-.top{display:flow-root}
-.headings{top:calc(var(--stick,0px) - 1px)}
-/* Chosen colour for the playlist name, the search results title and the tick boxes. */
-.sectionhead h2.accent{color:var(--accent)}
-.song[aria-selected] .idx button{color:var(--accent)}
-/* A faint dark edge keeps white text readable over a pale wallpaper. */
-:root:not([data-scheme=light]) body{text-shadow:-1px 0 1px rgb(0 0 0 / .9),1px 0 1px rgb(0 0 0 / .9),0 -1px 1px rgb(0 0 0 / .9),0 1px 1px rgb(0 0 0 / .9),0 1px 4px rgb(0 0 0 / .6)}
-.primary,.play,.chip.danger,.popup.ctx button:hover,.popup.ctx button:focus-visible{text-shadow:none}
-/* Light theme: the wallpaper stays as it is, and the panels and rows are white or light grey. */
-:root[data-scheme=light] .song{background:rgb(255 255 255 / .5)}:root[data-scheme=light] .song.odd{background:rgb(205 208 216 / .5)}
-:root[data-scheme=light] .song.active,:root[data-scheme=light] .song.chosen{background:color-mix(in srgb,var(--accent) 28%,#fff)}
-:root[data-scheme=light] .hero{text-shadow:0 1px 3px #000a}
+ font-family:var(--sans);
+ font-size:14px;
+ line-height:1.4;
+ font-synthesis:none;
+ color:var(--text);
+ background:var(--frame);
+ accent-color:var(--accent);
+ -webkit-font-smoothing:antialiased;
+}
 
-/* Over a wallpaper the sidebar uses full-strength text, not grey. */
-:root[data-image] aside{color:var(--text)}
-:root[data-scheme=light] :is(.filters label,.chip:not(.danger)){background:rgb(255 255 255 / .85)}
-/* See-through panels in light theme: a faint light edge keeps the dark text readable. */
-/* The browser gives buttons no text shadow of their own, so song titles missed the outline. */
-button,select{text-shadow:inherit}
-/* Only the search card and the playlist's name bar stay in view, each with its own see-through background. */
+:root[data-scheme=light]{
+ color-scheme:light;
+ --frame:color-mix(in oklab,var(--accent) 8%,#e9e9ec);
+ --stage:color-mix(in oklab,var(--accent) 2%,#fbfbfc);
+ --well:color-mix(in oklab,var(--accent) 5%,#f0f0f2);
+ --high:color-mix(in oklab,var(--accent) 8%,#e4e4e7);
+ --tonal:color-mix(in oklab,var(--accent) 26%,#fbfbfc);
+ --tonal-high:color-mix(in oklab,var(--accent) 38%,#fbfbfc);
+ --text:color-mix(in oklab,var(--accent) 8%,#17171a);
+ --soft:color-mix(in oklab,var(--accent) 8%,#45454a);
+ --muted:color-mix(in oklab,var(--accent) 6%,#5c5c62);
+ --on-tonal:color-mix(in oklab,var(--accent) 26%,#0b0a0b);
+ --lead:color-mix(in oklab,var(--accent) 50%,#0d0b0c);
+ --error:#a3231c;
+ --youtube:#b3261e;
+ --veil:rgb(20 18 20 / .4);
+ --float:0 8px 24px rgb(0 0 0 / .16);
+}
+
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+::selection{background:var(--tonal-high);color:var(--on-tonal)}
+html,body{overflow:clip}
+body,#app{margin:0;height:100dvh}
+/* index.html paints the body before this file loads, so this has to outrank an inline style. */
+body{background:var(--frame)!important}
+#app{display:grid;grid-template-columns:var(--side) minmax(0,1fr);grid-template-rows:minmax(0,1fr) var(--player) var(--tabs)}
+
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-weight:600;line-height:1.2;text-wrap:balance}
+h1,h2,.brand{font-stretch:125%}
+h1{font-size:40px;letter-spacing:-.02em;line-height:1.1}
+h2{font-size:22px}
+h3{font-size:13px}
+small{font-size:12px}
+svg{flex-shrink:0}
+svg.lucide{stroke-width:1.75}
+.cut{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.accent{color:var(--lead)}
+
+button,input,select{font:inherit;color:inherit;background:none;border:0;min-width:0}
+button{display:flex;align-items:center;justify-content:center;gap:8px;padding:0;cursor:pointer;text-align:left;transition:background-color .16s,color .16s,border-color .16s,border-radius .25s var(--ease),transform .35s var(--spring)}
+button:active:not(:disabled){transform:scale(.96);transition-duration:.1s}
+.icon:active:not(:disabled){transform:scale(.88)}
+button:disabled{cursor:not-allowed;opacity:.45}
+:is(button,select,input,canvas,summary):focus-visible{outline:2px solid var(--lead);outline-offset:2px}
+input::placeholder{color:var(--muted);opacity:1}
+option{background:var(--well);color:var(--text)}
+
+.icon{flex:none;width:36px;height:36px;border-radius:var(--r-m);color:var(--soft)}
+.icon.accent{color:var(--lead)}
+.enabled,.icon.enabled{background:var(--tonal);color:var(--on-tonal)}
+.primary{height:40px;padding:0 20px;border-radius:20px;background:var(--accent);color:var(--on-accent);font-weight:600;white-space:nowrap}
+.primary:active:not(:disabled){border-radius:var(--r-s)}
+.tonal,.chip{height:36px;padding:0 12px;border-radius:var(--r-m);background:var(--well);color:var(--text);font-size:13px;font-weight:500;white-space:nowrap}
+.chip.danger{color:var(--error)}
+.textbutton{justify-self:start;height:36px;padding:0 12px;margin-left:-12px;border-radius:var(--r-m);font-weight:500}
+kbd{font:inherit;font-size:12px;color:var(--muted)}
+.cover{position:relative;display:grid;place-items:center;flex:none;width:36px;aspect-ratio:1;border-radius:var(--r-s);overflow:hidden;background:var(--high);color:var(--soft)}
+.cover img{width:100%;height:100%;object-fit:cover}
+/* A row of choices where one is on: the ends are round and the chosen one is a pill. */
+.group{display:flex;gap:2px}
+.group button{height:36px;padding:0 16px;gap:6px;background:var(--well);color:var(--soft);font-size:13px;font-weight:500;border-radius:var(--r-s)}
+.group button:first-child{border-start-start-radius:18px;border-end-start-radius:18px}
+.group button:last-child{border-start-end-radius:18px;border-end-end-radius:18px}
+.group button[aria-pressed=true]{background:var(--tonal);color:var(--on-tonal);border-radius:18px}
+
+@media(hover:hover){
+ .icon:hover:not(:disabled,.enabled){background:var(--well);color:var(--text)}
+ .icon.accent:hover:not(:disabled){color:var(--lead)}
+ .enabled:hover:not(:disabled),.group button[aria-pressed=true]:hover{background:var(--tonal-high)}
+ .primary:hover:not(:disabled){background:color-mix(in oklab,var(--accent) 86%,var(--on-art))}
+ :is(.tonal,.chip):hover:not(:disabled),.group button:hover{background:var(--high)}
+ .textbutton:hover{background:var(--high)}
+}
+
+/* Range inputs, after shadcn: a thin line, a plain fill and a small round knob. */
+input[type=range]{appearance:none;height:20px;margin:0;padding:0;background:none;cursor:pointer;border-radius:4px}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--lead) var(--fill),var(--rail) 0)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;margin-top:-4px;border:1px solid var(--muted);border-radius:6px;background:#fff;transition:box-shadow .2s,scale .35s var(--spring)}
+input[type=range]:active::-webkit-slider-thumb{scale:1.15;box-shadow:0 0 0 3px color-mix(in srgb,var(--lead) 45%,transparent)}
+input[type=range]:disabled{cursor:not-allowed}
+
+/* Sidebar */
+aside{grid-row:1;display:flex;flex-direction:column;min-height:0;padding:0 var(--gutter) var(--gutter);background:color-mix(in srgb,var(--frame) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur))}
+.brandrow{height:var(--bar);flex:none;display:flex;align-items:center;padding-left:8px}
+.brand{gap:10px;font-size:17px;font-weight:600;border-radius:var(--r-s)}
+.brand svg{width:28px;height:28px}
+aside nav,.lists{display:flex;flex-direction:column;gap:2px}
+aside nav button,.settings .open{height:36px;flex:none;justify-content:flex-start;gap:12px;padding:0 12px;border-radius:var(--r-m);color:var(--soft);font-weight:500}
+aside .selected{color:var(--on-tonal)}
+/* The highlight is its own layer, so it can slide from row to row beneath their names. */
+aside :is(nav,.lists) button{position:relative;z-index:1}
+aside :is(nav,.lists) .selected{z-index:0;isolation:isolate}
+aside .selected::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--tonal);transform-origin:top;transition:background-color .16s}
+.playlists{display:flex;flex-direction:column;min-height:0;flex:1;margin-top:20px}
+.listhead{display:flex;align-items:center;justify-content:space-between;padding-left:12px;margin-bottom:4px}
+.listhead h3{color:var(--muted);font-weight:500}
+.lists{overflow:auto;margin-right:-4px;padding-right:4px}
+.lists button{height:48px;flex:none;justify-content:flex-start;gap:12px;padding:0 12px 0 6px;border-radius:var(--r-m)}
+.lists .cut{flex:1;font-weight:500;line-height:1.3}
+.lists small{display:block;color:var(--muted);font-weight:400}
+.lists .selected small{color:inherit}
+.lists p{padding:8px 12px;color:var(--muted);font-size:13px}
+.settings{display:flex;gap:2px;padding-top:8px}
+.settings .open{flex:1}
+
+@media(hover:hover){
+ aside :is(nav button,.lists button,.settings .open):hover:not(.selected){background:var(--well);color:var(--text)}
+ aside .selected:hover::before{background:var(--tonal-high)}
+}
+
+/* Top row, and the stage: the page sits in a rounded panel. Its spread shadow paints the frame around it, so a wallpaper only shows inside. */
+.workspace{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+header{position:relative;z-index:1;height:var(--bar);flex:none;display:flex;align-items:center;gap:12px;padding-right:calc(var(--controls) + var(--gutter))}
+.history{display:flex;gap:2px}
+.search{display:flex;align-items:center;gap:10px;flex:1;max-width:440px;min-width:0;height:36px;padding:0 6px 0 14px;border-radius:18px;background:var(--well);color:var(--soft);cursor:text}
+.search:focus-within{outline:2px solid var(--lead);outline-offset:-2px}
+.search input{flex:1;height:100%;padding:0;color:var(--text);outline:0}
+.search .icon{width:28px;height:28px;border-radius:14px}
+.search kbd{padding-right:10px}
+.folder{margin-left:auto;height:36px;flex:none;padding:0 14px;border-radius:18px;background:var(--well);font-size:13px;font-weight:500}
+main{position:relative;flex:1;overflow:auto;overflow-anchor:none;margin-right:var(--gutter);padding:1px var(--pad) 24px;border-radius:var(--r-l);background:var(--stage);box-shadow:0 0 0 var(--bar) color-mix(in srgb,var(--frame) var(--side-alpha),transparent);container:stage/inline-size}
+:root[data-image] body{background:none!important}
+:root[data-image] main{--soft:color-mix(in oklab,var(--text) 84%,var(--stage));--muted:var(--soft);background:color-mix(in srgb,var(--stage) 80%,transparent)}
+:root[data-image][data-scheme=light] main{background:color-mix(in srgb,var(--stage) 82%,transparent)}
+.backdrop{position:fixed;inset:0;z-index:-1;overflow:hidden;background:var(--frame)}
+.backdrop div{position:absolute;background-size:cover;background-position:center}
+.backdrop i{position:absolute;inset:0;background:var(--art-bg)}
+.particles{position:fixed;inset:0;z-index:6;width:100%;height:100%;pointer-events:none}
+
+@media(hover:hover){
+ .folder:hover:not(:disabled){background:var(--high)}
+}
+
+/* Home: one playlist leads, two wait beside it. */
+.featured{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);grid-auto-rows:minmax(112px,1fr);gap:12px;margin-top:16px}
+.hero{position:relative;isolation:isolate;display:flex;align-items:center;gap:16px;min-width:0;padding:16px;border-radius:var(--r-l);overflow:hidden;background:var(--well)}
+.hero.lead{grid-area:1/1/3/2;gap:28px;min-height:236px;padding:24px 28px;border-radius:var(--r-xl);background:var(--tonal)}
+.featured:has(>article:last-of-type:first-of-type){grid-template-columns:1fr}
+.hero .words{flex:1;min-width:0}
+.hero .cover{width:80px;border-radius:var(--r-m)}
+.hero.lead .cover{width:188px;border-radius:0;clip-path:var(--scallop)}
+.hero h1{font-size:clamp(28px,4.4cqw,48px)}
+.hero h2{font-size:17px}
+.hero :is(h1,h2) button{display:block;max-width:100%;font-stretch:inherit;letter-spacing:inherit;line-height:1.25}
+.hero :is(h1,h2) button::after{content:'';position:absolute;inset:0}
+.facts{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:4px;color:var(--soft);font-size:13px;font-variant-numeric:tabular-nums}
+.hero.lead .facts{color:var(--on-tonal);font-size:14px}
+.actions{position:relative;z-index:1;display:flex;gap:8px}
+.hero.lead .actions{margin-top:24px}
+.actions .primary{height:44px;border-radius:22px}
+.actions .round{width:44px;height:44px;border-radius:22px;background:color-mix(in srgb,var(--on-tonal) 12%,transparent);color:var(--on-tonal)}
+.hero:not(.lead) .round{background:var(--high);color:var(--text)}
+.actions .round:active:not(:disabled){border-radius:var(--r-m)}
+.arrows{grid-area:1/1/3/2;place-self:end;z-index:2;display:flex;gap:4px;margin:24px}
+.arrows .icon{color:var(--on-tonal)}
+/* The sleeve's own colours, blurred behind its name. */
+.wash{position:absolute;inset:0;z-index:-1;overflow:hidden;opacity:.5}
+.wash img{width:100%;height:100%;object-fit:cover;filter:blur(40px) saturate(1.2) brightness(.62);transform:scale(1.3)}
+:root[data-scheme=light] .wash{opacity:.42}
+:root[data-scheme=light] .wash img{filter:blur(40px) brightness(1.35)}
+
+@media(hover:hover){
+ .hero:not(.lead):hover{background:var(--high)}
+ .hero:not(.lead):hover .round,.arrows .icon:hover:not(:disabled){background:var(--tonal);color:var(--on-tonal)}
+ .hero.lead .round:hover{background:color-mix(in srgb,var(--on-tonal) 22%,transparent)}
+}
+
+/* Playlist page */
+.plhero{position:relative;isolation:isolate;display:flex;align-items:flex-end;gap:24px;margin:-1px calc(-1*var(--pad)) 0;padding:28px var(--pad) 12px}
+.plhero .wash{inset:0 0 -72px;mask-image:linear-gradient(#000,rgb(0 0 0 / .72) 40%,rgb(0 0 0 / .28) 72%,transparent)}
+.plcover{position:relative;flex:none;width:clamp(104px,18cqw,176px);aspect-ratio:1;border-radius:var(--r-l);overflow:hidden;background:var(--high);color:var(--muted);display:grid;place-items:center}
+.plcover>img,.four img{width:100%;height:100%;object-fit:cover;min-height:0}
+.four{position:absolute;inset:0;display:grid;grid-template:1fr 1fr/1fr 1fr}
+.choose{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;background:var(--veil);color:var(--on-art);font-size:13px;font-weight:500;opacity:0;transition:opacity .16s}
+.plcover:is(:hover,:focus-visible) .choose{opacity:1}
+.plwords{flex:1;min-width:0;padding-bottom:8px}
+.plwords h1{font-size:clamp(28px,6cqw,64px);letter-spacing:-.03em;line-height:1.2;padding-bottom:4px}
+.plwords .facts{color:var(--text);font-size:14px}
+
+/* The bar over a list. It stays in view, and takes a tone once the list runs under it. */
 .top.stick{display:contents}
-.top.stick .connect,.top.stick>.sectionhead:only-child{position:sticky;top:-1px;z-index:4;border-radius:16px;backdrop-filter:blur(16px);background:color-mix(in srgb,var(--raised) var(--head-alpha,55%),transparent)}
-.top.stick .connect{padding:14px 18px}.top.stick .connect form{margin:10px 0 0}.top.stick .connect+.sectionhead{margin-top:12px}
-.top.stick>.sectionhead:only-child{padding:10px 14px}
-.top.stick .connect input{background:color-mix(in srgb,var(--bg) calc(var(--head-alpha,55%) + 35%),transparent)}
-/* The sidebar and player bar are one panel: same colour, opacity and blur, with no line between them. */
-footer:not(.stage){background:color-mix(in srgb,var(--side-bg) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur));border-top:0}
-/* YouTube search tabs, and an opened artist, album or playlist. */
-.kinds{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.kinds .on{border-color:var(--accent);color:var(--accent)}
-.opened{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:18px 0 6px}.opened img{width:64px;height:64px;object-fit:cover;border-radius:10px}.opened img.person{border-radius:50%}
+.sectionhead{display:flex;align-items:center;gap:8px;min-height:64px;margin:0 calc(-1*var(--pad));padding:12px var(--pad);transition:background-color .2s}
 .sectionhead.gone{display:none}
-.sectionhead .total{font-size:13px;color:var(--muted);white-space:nowrap}
-.sectionhead .barplay{width:40px;height:40px;flex:none;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#fff;border:0}.sectionhead .barplay:disabled{opacity:.4}
-.song.arranging{cursor:grab;touch-action:none;user-select:none}.song.dragged{opacity:.45}.dropline{position:absolute;left:0;right:0;height:3px;border-radius:2px;background:var(--accent);z-index:3;pointer-events:none}
-/* The heavy outline fills in small digits, so the bar's small print gets a single soft shadow and brighter letters. */
-.sectionhead .total,.sectionhead .count{color:var(--soft);font-weight:600;letter-spacing:.02em}
-:root:not([data-scheme=light]) .sectionhead :is(.total,.count){color:#fff;text-shadow:0 0 1px rgb(0 0 0),0 0 2px rgb(0 0 0 / .85),0 0 4px rgb(0 0 0 / .35)}
-/* Room inside the title's box, so its outline and tails are not shaved off. */
-.sectionhead h2{padding:0 5px;margin:0 -5px;line-height:1.5}
-/* The playlist menu dots follow your colour, with a dark edge so they stand out on any picture. */
-.sectionhead>.icon[title="Playlist options"]{color:var(--accent);filter:drop-shadow(0 0 1px #000c) drop-shadow(0 1px 2px #0008)}
-/* Playlist pages: a large header at the top, and the compact bar once you scroll past it. */
-.plhero{display:flex;align-items:flex-end;gap:24px;margin:14px 0 4px;padding:22px;border-radius:18px;background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 42%,transparent),color-mix(in srgb,var(--accent) 8%,transparent))}
-.plcover{position:relative;flex:none;width:clamp(110px,20vw,210px);aspect-ratio:1;padding:0;border:0;border-radius:10px;overflow:hidden;display:grid;place-items:center;background:var(--raised);box-shadow:0 8px 30px rgb(0 0 0 / .45)}
-.plcover>img{width:100%;height:100%;object-fit:cover}.plcover .four{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}.plcover .four img{width:100%;height:100%;object-fit:cover;min-height:0}
-.plcover .choose{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:rgb(0 0 0 / .6);color:#fff;font-size:13px;font-weight:600;opacity:0}.plcover:hover .choose,.plcover:focus-visible .choose{opacity:1}
-.plwords{min-width:0;flex:1}.plwords span{font-size:13px;font-weight:600}.plwords h1{font-size:clamp(32px,6vw,72px);font-weight:800;line-height:1.2;padding:0 6px;margin:0 -6px}.plwords p{font-size:14px;margin:6px 0 0}
-.sectionhead.plbar{min-height:64px;box-sizing:border-box}
-.sectionhead .mix{color:var(--soft)}.sectionhead .mix.enabled{color:var(--accent)}
-.top.stick>.sectionhead.plbar:not(.docked){background:transparent;backdrop-filter:none}
-.sectionhead.plbar:not(.docked)>:is(.listicon,h2,.count,.total){display:none}
-.sectionhead.plbar:not(.docked) .barplay{width:52px;height:52px}
-@media(max-width:600px){.plhero{gap:14px;padding:14px}.plwords p{font-size:12px}}
-.sectionhead.plbar:not(.docked)>.icon{width:40px;height:40px;filter:drop-shadow(0 0 2px #000) drop-shadow(0 1px 3px #000a)}.sectionhead.plbar:not(.docked)>.icon svg{width:26px;height:26px}
-/* Names in your colour carry no dark outline: it looked heavy, and it was shaved off at the edges. */
-:root:not([data-scheme=light]) :is(.sectionhead h2.accent,.plwords h1.accent,.lists button,.playlists h3,aside .selected){text-shadow:none}
-/* Letters with tails, such as a y, need room below the line in the large header. */
-.plwords h1{line-height:1.3;padding-bottom:4px}
-/* The smaller names get a hair-thin edge to define them. The large header title stays clean. */
-:root:not([data-scheme=light]) :is(.sectionhead h2.accent,.lists button,.playlists h3,aside .selected){text-shadow:0 0 1px rgb(0 0 0 / .95),0 0 2px rgb(0 0 0 / .45)}
-.lists .cut,.sectionhead h2.cut{padding-inline:3px;margin-inline:-3px}
-/* Light theme uses black where other themes use grey. */
-:root[data-scheme=light]{--text:#000;--soft:#000;--dim:#000;--muted:#000}
-:root[data-scheme=light] :is(small,.search kbd){opacity:1;color:#000}
-:root[data-scheme=light] ::placeholder{color:#000;opacity:1}
-/* A hair of black around the red names: offset copies with no blur, so nothing bleeds. */
-:root[data-scheme] :is(.sectionhead h2.accent,.lists button,.playlists h3,aside .selected){text-shadow:-.5px 0 0 #000,.5px 0 0 #000,0 -.5px 0 #000,0 .5px 0 #000}
-/* Plain white theme (no wallpaper): no dark outlines or shadows. */
-:root[data-scheme=light]:not([data-image]) :is(.sectionhead h2.accent,.plwords h1.accent,.lists button,.playlists h3,aside .selected){text-shadow:none;color:var(--accent)}
-:root[data-scheme=light]:not([data-image]) .sectionhead>.icon{filter:none}
-/* Slightly larger sidebar text. */
-#app>aside,#app>aside nav button{font-size:15.5px}
-#app>aside .create{font-size:15.5px}
-#app>aside .lists button{font-size:18px;font-weight:650}
-#app>aside .playlists h3{font-size:14px}
-/* Back and forward follow your colour, with a thin dark edge so they show on a pale wallpaper. */
-.history .icon{color:var(--accent)!important}
-.history .icon svg{filter:drop-shadow(0 0 1px #000a)}
-.history .icon:disabled{opacity:.55}
-.headings{border-radius:12px}
+.top.stick :is(.connect,.sectionhead:only-child){position:sticky;top:0;z-index:4}
+.sectionhead.raised,.connect.raised{background:color-mix(in srgb,var(--high) var(--head-alpha),transparent);backdrop-filter:blur(16px)}
+.featured~.top>.sectionhead{margin-top:12px}
+.sectionhead h2{padding-right:4px;line-height:1.4}
+.count,.unit,.total{color:var(--soft);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.unit{margin-left:-4px}
+.total{margin-left:8px}
+.sectionhead.big:not(.docked)>:is(.listicon,h2,.count,.unit,.total){display:none}
+.sectionhead.big:not(.docked) .barplay{height:44px;border-radius:22px;padding:0 24px 0 20px}
+.sectionhead.docked .barplay{width:40px;padding:0;border-radius:20px}
+.sectionhead.docked .barplay span{display:none}
+.listicon{width:40px;height:40px;flex:none;border-radius:var(--r-s);overflow:hidden;background:var(--high)}
+.listicon img{width:100%;height:100%;object-fit:cover}
+.filters{display:flex;align-items:center;gap:8px;margin-left:auto}
+.filters label{position:relative;display:flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 12px;border-radius:var(--r-m);background:var(--well);font-size:13px;font-weight:500;white-space:nowrap}
+.filters label svg{color:var(--muted)}
+.filters select{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.filters label:has(select:focus-visible){outline:2px solid var(--lead);outline-offset:2px}
+.filters label:has(select:open){background:var(--tonal);color:var(--on-tonal)}
+/* The open list, drawn like the app's menus. Web views without this keep the system's list. */
+@supports(appearance:base-select){
+ .filters select,.filters ::picker(select){appearance:base-select}
+ .filters select{height:100%;overflow:hidden}
+ .filters ::picker(select){position-try-order:normal;margin-block:6px;padding:6px;border:0;border-radius:var(--r-l);background:var(--high);box-shadow:var(--float)}
+ .filters option{height:36px;gap:16px;align-items:center;justify-content:space-between;padding:0 10px;border-radius:14px;background:none;font-size:13px;font-weight:500;cursor:pointer}
+ .filters option:is(:hover,:focus-visible){outline:0;background:color-mix(in srgb,var(--text) 10%,transparent)}
+ .filters option:checked{background:var(--tonal);color:var(--on-tonal)}
+ .filters option:checked:is(:hover,:focus-visible){background:var(--tonal-high)}
+ .filters option::checkmark{order:1}
+ @media(prefers-reduced-motion:no-preference){
+  .filters ::picker(select){opacity:0;translate:0 -6px;transition:opacity .16s,translate .2s var(--ease),display .2s allow-discrete,overlay .2s allow-discrete}
+  .filters ::picker(select):popover-open{opacity:1;translate:0 0}
+  @starting-style{.filters ::picker(select):popover-open{opacity:0;translate:0 -6px}}
+ }
+}
+.raised :is(.chip,.filters label){background:color-mix(in srgb,var(--text) 8%,transparent)}
+
+@media(hover:hover){
+ .filters label:hover{background:var(--high)}
+ .raised :is(.chip,.filters label):hover{background:color-mix(in srgb,var(--text) 14%,transparent)}
+}
+
+/* Tracks */
+.trackgrid{margin:0 -12px}
+.columns{display:grid;align-items:center;grid-template-columns:40px minmax(0,1.6fr) minmax(0,1fr) 88px 40px 56px 40px;padding:0 8px}
+.columns>span{min-width:0}
+.columns>:is(:nth-child(2),.album){padding-right:16px}
+.columns>:is(.idx,.time,.like,.more){display:flex;align-items:center;justify-content:center}
+.album,.source{padding-right:16px}
+.headings{position:sticky;top:calc(var(--stick,0px) - 1px);z-index:3;height:32px;color:var(--muted);font-size:12px}
+.headings::after{content:'';position:absolute;inset:auto 12px 0;height:1px;background:var(--line)}
+.trackgrid:has(+.empty) .headings{display:none}
+.rowspace{position:relative}
+.song{position:absolute;inset-inline:0;border-radius:var(--r-m);color:var(--soft);font-size:13px;transition:background-color .15s,opacity .15s}
+.idx button{width:32px;height:32px;border-radius:var(--r-s);color:var(--muted);font-variant-numeric:tabular-nums}
+.idx button svg,.song:is(:hover,:focus-within) .idx button>span{display:none}
+.song:is(:hover,:focus-within) .idx button svg,.song[aria-selected] .idx button svg{display:block}
+.trackname{width:100%;height:44px;gap:12px;justify-content:flex-start;color:var(--text);font-size:14px;font-weight:500;line-height:1.3;border-radius:var(--r-s)}
+.trackname small{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-weight:400}
+.trackname:active:not(:disabled){transform:none}
+.time{font-variant-numeric:tabular-nums}
+.song .icon{width:32px;height:32px;border-radius:var(--r-s)}
+.song .icon:not(.accent){color:var(--muted)}
+.song .source svg{vertical-align:-3px;margin-right:6px;color:var(--youtube)}
+.song.active{background:var(--tonal);color:var(--on-tonal)}
+.song.active :is(.trackname,small,.idx button,.icon:not(.accent)){color:inherit}
+.song.active[aria-selected=false]{background:none}
+.song.chosen{background:var(--tonal)}
+.song[aria-selected] .idx button,.song.chosen .idx button{color:var(--lead)}
+.bars{display:flex;align-items:center;gap:2px;height:16px}
+.bars i{width:3px;height:42%;border-radius:2px;background:var(--lead)}
+.bars i:nth-child(2){height:98%;animation-delay:-.4s}
+.bars i:nth-child(3){height:73%;animation-delay:-.8s}
+.bars i:nth-child(4){height:55%;animation-delay:-.2s}
+/* Three steps, not a smooth tween: that would repaint the whole window 60 times a second. */
+.bars.live i{animation:level .65s steps(3) infinite alternate}
+@keyframes level{from{transform:scaleY(.4)}to{transform:scaleY(1.1)}}
+.song.arranging{cursor:grab;touch-action:none;user-select:none}
+.song.dragged{opacity:.45}
+.dropline{position:absolute;inset-inline:12px;height:3px;border-radius:2px;background:var(--lead);z-index:3;pointer-events:none;transition:top .16s var(--ease)}
+.empty{display:grid;justify-items:center;gap:20px;padding:64px 16px;color:var(--soft);text-align:center}
+.empty p{max-width:44ch;font-size:15px}
+.empty div{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.empty .tonal{height:40px;padding:0 20px;border-radius:20px}
+
+@media(hover:hover){
+ .song:hover:not(.active,.chosen){background:var(--well)}
+ .song .icon:hover:not(:disabled){background:color-mix(in srgb,var(--text) 10%,transparent)}
+}
+
+/* YouTube */
+.connect{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 16px;margin:0 calc(-1*var(--pad));padding:16px var(--pad) 12px;transition:background-color .2s}
+.connect form{grid-column:1/-1;display:flex;gap:8px}
+.connect input{flex:1;height:44px;padding:0 20px;border-radius:22px;background:var(--well)}
+.connect input:focus-visible{outline-offset:-2px}
+.connect.raised input{background:color-mix(in srgb,var(--stage) 70%,transparent)}
+.connect .primary{height:44px;min-width:108px;border-radius:22px}
+.connect p{grid-column:1/-1;color:var(--soft);font-size:13px}
+.connect p button{display:inline;text-decoration:underline;text-underline-offset:.2em}
+.opened{display:flex;align-items:center;flex-wrap:wrap;gap:16px;margin:16px 0 8px}
+.opened img{width:72px;height:72px;object-fit:cover;border-radius:var(--r-m)}
+.opened img.person{border-radius:36px}
+.opened h2{flex:1;min-width:0;overflow-wrap:anywhere}
+.waiting{display:grid;gap:4px;margin-top:16px;mask-image:linear-gradient(#000,transparent)}
+.waiting i{height:44px;border-radius:var(--r-m);background:var(--well);animation:breathe 1.6s ease-in-out infinite alternate}
+.waiting.sleeves{grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:16px}
+.waiting.sleeves i{height:auto;aspect-ratio:1;border-radius:var(--r-l)}
+@keyframes breathe{to{opacity:.45}}
+
+/* Dialogs */
+dialog{width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow-y:auto;padding:24px;border:0;border-radius:var(--r-xl);background:var(--well);color:var(--text);box-shadow:var(--float);transition:opacity .28s var(--ease),transform .28s var(--ease),display .28s allow-discrete,overlay .28s allow-discrete}
+dialog::backdrop{transition:opacity .28s,display .28s allow-discrete,overlay .28s allow-discrete}
+dialog:not([open]),dialog:not([open])::backdrop{opacity:0;pointer-events:none;transition-duration:.16s}
+dialog:not([open]){transform:scale(.97)}
+@starting-style{dialog[open]{opacity:0;transform:translateY(12px) scale(.96)}dialog[open]::backdrop{opacity:0}}
+dialog::backdrop,.shade{background:var(--veil)}
+dialog h2{display:flex;align-items:center;justify-content:space-between;gap:12px}
+dialog h2 .icon{margin:-4px -8px -4px 0}
+dialog form{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+dialog label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:500}
+dialog strong{font-weight:600}
+dialog p{color:var(--soft);font-size:13px;line-height:1.5}
+dialog input:not([type=range],[type=checkbox]){width:100%;height:44px;padding:0 14px;border:1px solid var(--edge);border-radius:var(--r-m);background:var(--stage);font-size:14px;font-weight:400}
+dialog input:focus-visible{outline-offset:-1px}
+dialog .chip,dialog .tonal{background:var(--high)}
+.dialogbuttons{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:8px}
+.dialogbuttons .chip{height:40px;border-radius:20px;padding:0 16px}
+.pair{display:flex;flex-wrap:wrap;gap:8px}
+
+/* Menus and notices */
+.popup{position:fixed;z-index:18;overflow:auto;padding:6px;border-radius:var(--r-l);background:var(--high);box-shadow:var(--float)}
+.ctx{width:264px;overflow:visible}
+.popup button{width:100%;height:36px;gap:12px;padding:0 10px;justify-content:flex-start;border-radius:14px;font-size:13px}
+.menuhead{display:flex;gap:12px;align-items:center;padding:6px 6px 10px}
+.menuhead img{width:40px;height:40px;object-fit:cover;border-radius:var(--r-s)}
+.menuhead span{display:grid;min-width:0}
+.menuhead strong{font-weight:600}
+.menuhead small{color:var(--soft)}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:6px}
+.popup .quick button{height:56px;flex-direction:column;justify-content:center;gap:4px;padding:0;font-size:12px;background:var(--tonal);color:var(--on-tonal)}
+.entry{position:relative}
+.ctx hr{border:0;border-top:1px solid var(--line);margin:6px 10px}
+.glyph{display:grid;place-items:center;width:18px;flex:none;color:var(--soft)}
+.ctx button .cut{flex:1}
+.popup button:focus-visible{outline-offset:-2px}
+.popup.flyout{position:absolute;left:calc(100% + 4px);top:-6px;width:220px;max-height:min(300px,70vh)}
+.popup.flyout.flip{left:auto;right:calc(100% + 4px)}
+.popup.flyout.rise{top:auto;bottom:-6px}
+.popup.inline{max-height:calc(100dvh - 16px);overflow:auto}
+.popup.inline .flyout{position:static;width:auto;max-height:220px;margin:4px 0 4px 16px;padding:0;box-shadow:none}
+.toast{position:fixed;z-index:18;left:50%;bottom:calc(var(--player) + var(--tabs) + 12px);transform:translateX(-50%);max-width:calc(100% - 32px);width:max-content;min-height:44px;gap:12px;padding:8px 12px 8px 16px;border-radius:var(--r-m);background:var(--text);color:var(--stage);font-size:13px;font-weight:500;overflow-wrap:anywhere;box-shadow:var(--float)}
+.toast:active:not(:disabled){transform:translateX(-50%)}
+
+@media(hover:hover){
+ .popup button:hover:not(:disabled){background:color-mix(in srgb,var(--text) 10%,transparent)}
+ .popup .quick button:hover:not(:disabled){background:var(--tonal-high)}
+}
+
+/* Windows: the caption buttons share the top row, and empty space in that row drags the window. */
+.titlebar{position:fixed;inset:0 0 auto;height:var(--title);z-index:30;display:flex;pointer-events:none}
+.titlebar span{flex:1}
+/* The window's edge: a hairline, lit from above, following Windows 11's 8px corners. */
+.titlebar:not(.full)::after{content:'';position:fixed;inset:0;padding:1px;border-radius:8px;background:linear-gradient(color-mix(in srgb,currentColor 38%,transparent),color-mix(in srgb,currentColor 12%,transparent) 96px);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.titlebar button{width:44px;height:100%;border-radius:0;color:var(--soft);pointer-events:auto}
+.titlebar button:active:not(:disabled){transform:none}
+:root:has(.titlebar){--controls:140px}
+:root:has(.dock.open,.focusview,.lyrics,.wrapped) .titlebar{color:var(--on-art)}
+:root:has(.dock.open,.focusview,.lyrics,.wrapped) .titlebar span{pointer-events:auto}
+:root:has(.dock.open,.focusview,.lyrics,.wrapped) .titlebar button{color:inherit}
+@media(hover:hover){
+ .titlebar button:hover{background:color-mix(in srgb,var(--text) 12%,transparent)}
+ .titlebar button.close:hover{background:#c42b1c;color:var(--on-art)}
+}
+
+/* Sections move to the bottom edge on a phone. */
+.tabs,.shade{display:none}
+
+@container stage (max-width:920px){
+ .hero:not(.lead){gap:12px;padding:12px}
+ .hero:not(.lead) .cover{width:60px}
+ .hero h2{font-size:15px}
+}
+@container stage (max-width:760px){
+ .featured{grid-template-columns:1fr 1fr;grid-auto-rows:auto}
+ .hero.lead{grid-area:1/1/2/3;min-height:0}
+ .arrows{grid-area:1/1/2/3}
+ .album{display:none}
+ .sectionhead,.filters{flex-wrap:wrap}
+ .filters{justify-content:flex-end}
+ .columns{grid-template-columns:40px minmax(0,1fr) 88px 40px 56px 40px}
+ .hero.lead{gap:20px;padding:20px}
+ .hero.lead .cover{width:148px}
+ .sort span,.sort svg:last-of-type{display:none}
+}
+@container stage (max-width:560px){
+ .featured{grid-template-columns:1fr}
+ .hero.lead{grid-area:auto;padding:16px}
+ .hero.lead .cover{width:104px}
+ .hero.lead .actions{margin-top:12px}
+ .hero h1{font-size:24px}
+ .hero .cover{width:56px}
+ .arrows{display:none}
+ .source{display:none}
+ .columns{grid-template-columns:32px minmax(0,1fr) 40px 48px 36px}
+ .connect{grid-template-columns:minmax(0,1fr)}
+ .kinds{overflow-x:auto;scrollbar-width:none}
+ .kinds button{flex:1;padding:0 12px}
+}
+
+/* A narrow window keeps the sidebar as a strip of icons and covers. */
+@media(min-width:760px) and (max-width:980px){
+ :root{--side:64px}
+ .brandrow{padding-left:10px}
+ .brand,aside nav button,.settings .open{font-size:0;gap:0}
+ aside nav button,.settings .open{justify-content:center;padding:0}
+ .listhead{justify-content:center;padding:0}
+ .listhead h3,.lists .cut,.lists svg.pinned,.settings .icon{display:none}
+ .lists{margin-right:0;padding-right:0}
+ .lists button{justify-content:center;padding:0}
+}
+@media(max-width:759px){
+ :root{--side:0px;--player:68px;--tabs:calc(60px + env(safe-area-inset-bottom));--pad:16px}
+ aside{display:none}
+ aside.visible{animation:enter .3s var(--ease);--from:-100% 0;display:flex;position:fixed;inset:0 auto 0 0;width:min(300px,84vw);z-index:21;background:var(--frame)}
+ .shade{animation:fade .2s;display:block;position:fixed;inset:0;z-index:20}
+ .workspace{grid-column:1/-1}
+ header{padding:0 12px}
+ .history,.search kbd,.folder span{display:none}
+ .folder{width:44px;height:44px;padding:0;border-radius:22px}
+ .search{height:44px;border-radius:22px;max-width:none}
+ .search input,.connect input,dialog input{font-size:16px!important}
+ main{margin:0}
+ .icon,.song .icon{width:40px;height:44px}
+ .chip,.filters label,.group button{height:40px}
+ .tabs{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,1fr);padding:0 4px env(safe-area-inset-bottom);background:color-mix(in srgb,var(--frame) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur))}
+ .tabs button{flex-direction:column;gap:2px;font-size:12px;font-weight:500;color:var(--soft)}
+ .tabs span{display:grid;place-items:center;width:52px;height:28px;border-radius:14px;transition:background-color .16s}
+ .tabs .selected{color:var(--text)}
+ .tabs .selected span{background:var(--tonal);color:var(--on-tonal)}
+}
+@media(max-height:700px){
+ .hero.lead{min-height:196px}
+ .hero.lead .cover{width:148px}
+}
+
+/* Motion. Things rise in when they appear, and icons land with a bounce when they change.
+   Only opacity, translate and scale move, and nothing runs while the window is idle. */
+@keyframes enter{from{opacity:0;translate:var(--from,0 10px)}}
+@keyframes fade{from{opacity:0}}
+@keyframes bump{from{scale:.6}}
+@keyframes turn{to{rotate:1turn}}
+#app,.particles,.backdrop,.waiting{animation:fade .4s}
+:is(.hero,.opened,.empty,.filters,.sectionhead.big.docked>:is(.listicon,h2,.count,.unit,.total)){animation:enter .35s var(--ease) backwards}
+.hero:nth-child(2){animation-delay:.05s}
+.hero:nth-child(3){animation-delay:.1s}
+:is(footer .icon,.play,.actions button,.barplay,nav .selected) svg,.search .icon,.bars,.idx button svg{animation:bump .35s var(--spring)}
+/* Only the heart that was just pressed, not every liked song that scrolls by. */
+.icon.accent:focus svg{animation:bump .45s var(--spring)}
+[title='Rescan folders']:disabled svg{animation:turn 1s linear infinite}
+:is(.hero .cover,.plcover) img{transition:scale .5s var(--ease)}
+::view-transition-group(root){animation-duration:.3s}
+@media(hover:hover){
+ :is(.hero:hover .cover,.plcover:hover) img{scale:1.05}
+}
+
+/* Colour and fades stay; nothing moves. */
+@media(prefers-reduced-motion:reduce){
+ *,::before,::after{animation:none!important;transition-property:color,background-color,border-color,opacity!important}
+}
