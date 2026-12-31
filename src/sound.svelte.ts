@@ -19,7 +19,7 @@ export const effects=$state<Effects>({...plain});
 /** Seconds of the song that pass in one second. */
 export const tempo=()=>effects.speed*effects.tape;
 export const altered=()=>(Object.keys(plain) as (keyof Effects)[]).some(k=>effects[k]!==plain[k]);
-// The most a YouTube stream may use, in kbps. YouTube decides what exists below that.
+// What YouTube songs play at, in kbps. Outside the Windows engine it is only the most a stream may use.
 export const quality=$state({limit:364});
 // Seconds the end of a song goes on under the next one, and whether all songs play equally loud.
 export const mixing=$state({fade:0,even:false});

@@ -1,9 +1,13 @@
-import { getSetting, setting } from './library';
+import {invoke} from '@tauri-apps/api/core';
+import {Tween} from 'svelte/motion';
+import {quintOut} from 'svelte/easing';
+import { engine, getSetting, setting } from './library';
+import {calm} from './motion';
 import {drop} from './media.svelte';
 
 export const accents=['#e06c75','#c2f970','#7b9cff','#a98bfa','#55b6f5','#5fd3a0','#e9a864','#ee8fb6','#55c8c4','#c9c9c9'];
 export const effects=['None','Blossoms','Fireflies','Stars'] as const;
-const defaults={image:'',darken:35,blur:0,sideOpacity:100,sideBlur:0,barOpacity:100,headOpacity:55,pageOpacity:80,video:'',bannerFade:65,bannerFit:'cover' as 'cover'|'contain'|'fill',scheme:'dark' as 'dark'|'light',accent:accents[0],follow:false,effect:'None' as typeof effects[number],strength:60};
+const defaults={image:'',darken:35,blur:0,sideOpacity:100,sideBlur:0,barOpacity:100,headOpacity:55,pageOpacity:80,video:'',bannerFade:65,bannerFit:'cover' as 'cover'|'contain'|'fill',scheme:'dark' as 'dark'|'light',accent:accents[0],follow:false,effect:'None' as typeof effects[number],strength:60,clear:0,font:''};
 export const look=$state({...defaults});
 /** The colour taken from the playing song's cover, while the accent follows it. */
 export const tint=$state({color:''});
@@ -26,9 +30,24 @@ export async function saveVideo(file:string){
  if(file&&look.image)await saveImage('');
  if(old)await drop(old);
 }
+// How see-through the window is now, on its way to what was chosen.
+const clear=new Tween(0,{easing:quintOut});
+export function glideLook(){void clear.set(engine?look.clear:0,{duration:calm()?0:240})}
+let open=false,told=0;
+export function applyClear(){
+ const root=document.documentElement,share=String(clear.current/100),there=clear.current===clear.target;
+ if(open!==clear.current>0){open=!open;root.toggleAttribute('data-clear',open);void invoke('see_through',{on:open})}
+ // A value on the root makes the browser style the whole page again. So on the way only the large surfaces
+ // move with every frame, and the small ones catch up a few times a second.
+ for(const e of document.querySelectorAll<HTMLElement>('aside,main,footer,.backdrop'))if(there)e.style.removeProperty('--now');else e.style.setProperty('--now',share);
+ if(there||performance.now()-told>200){told=performance.now();root.style.setProperty('--clear',share)}
+}
 export function applyLook(){
  const root=document.documentElement;
  root.dataset.scheme=look.scheme;
+ // Without a font of its own the page falls back to the style sheet. Few fonts bring every weight.
+ if(look.font){root.style.setProperty('--sans',`${JSON.stringify(look.font)},'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif`);root.style.setProperty('font-synthesis','weight style')}
+ else{root.style.removeProperty('--sans');root.style.removeProperty('font-synthesis')}
  root.toggleAttribute('data-image',!!(look.video||imageURL(look.image)));
  root.style.setProperty('--page-alpha',`${look.pageOpacity}%`);
  root.style.setProperty('--accent',look.follow&&tint.color||look.accent);

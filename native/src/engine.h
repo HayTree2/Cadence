@@ -24,7 +24,6 @@ json youtube_audio(const std::string &id, bool fresh);
 json youtube_video(const std::string &id, bool fresh);
 json youtube_browse(const std::string &kind, const std::string &query);
 fs::path youtube_cached_file(const std::string &id);
-void audio_quality(int limit);
 void clear_audio_cache();
 
 json lyrics(const fs::path &file, const std::string &artist, const std::string &track, const std::string &album, double duration, bool online);

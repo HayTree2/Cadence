@@ -4,6 +4,7 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <propvarutil.h>
+#include <shlwapi.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
@@ -61,6 +62,26 @@ struct BySystem : Source {
         static const bool ready = LoadLibraryW(L"mfplat.dll") && LoadLibraryW(L"mfreadwrite.dll") && SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE));
         if (!ready) throw Fail("Windows needs its Media Feature Pack to play this file");
         need(MFCreateSourceReaderFromURL(file.c_str(), nullptr, &reader));
+        start();
+        // About half of YouTube's songs come in pieces under a header that moves their start by 36 ms.
+        // Windows reads those as empty, so they are read from memory with that entry blanked out.
+        if (held.empty()) {
+            auto bytes = read_file(file);
+            if (const auto entry = bytes.find("edts"); entry < bytes.find("moof")) bytes.replace(entry, 4, "free");
+            ComPtr<IStream> memory;
+            memory.Attach(SHCreateMemStream((const BYTE *)bytes.data(), (UINT)bytes.size()));
+            ComPtr<IMFByteStream> stream;
+            ComPtr<IMFAttributes> about;
+            need(memory ? MFCreateMFByteStreamOnStream(memory.Get(), &stream) : E_OUTOFMEMORY);
+            if (SUCCEEDED(stream.As(&about))) about->SetString(MF_BYTESTREAM_CONTENT_TYPE, L"audio/mp4");
+            need(MFCreateSourceReaderFromByteStream(stream.Get(), nullptr, reader.ReleaseAndGetAddressOf()));
+            over = false;
+            start();
+        }
+        // Without this a song that cannot be read would count as one that has ended, and be skipped.
+        if (held.empty()) throw Fail("This file could not be played");
+    }
+    void start() {
         reader->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE);
         need(reader->SetStreamSelection(SOUND, TRUE));
         ComPtr<IMFMediaType> type;
@@ -303,6 +324,8 @@ json play(const std::string &action, const fs::path &file, double value, double 
         std::unique_ptr<Playing> next;
         try {
             auto song = open_song(file);
+            // Only YouTube's songs. A file of the listener's own plays as it is.
+            if (file.parent_path() == local() / "audio") song = with_bitrate(std::move(song));
             player.open();
             next = std::make_unique<Playing>(std::move(song), *player.device);
         } catch (const Fail &) {

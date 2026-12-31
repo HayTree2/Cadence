@@ -180,23 +180,10 @@ static json stream(const std::string &kind, const std::string &id, const std::st
     return made;
 }
 
-/// The highest bitrate the listener asked for, in kbps.
-static std::atomic<int> quality{364};
-void audio_quality(int limit) { quality = std::clamp(limit, 64, 364); }
-
-/// The cache name for the wanted quality, and what to ask for before the usual choice. YouTube has
-/// AAC at about 48 and 129 kbps, and 256 for some videos, so there are three real steps.
-static std::pair<std::string, std::string> tier() {
-    const int limit = quality;
-    if (limit < 128) return {"a48", "worstaudio[ext=m4a][protocol=https]/"};
-    if (limit < 256) return {"a128", "bestaudio[ext=m4a][protocol=https][abr<=135]/"};
-    return {"a", ""};
-}
 json youtube_audio(const std::string &id, bool fresh) {
     if (!video_id(id)) throw Fail("Invalid video id");
-    const auto [kind, first] = tier();
     // AAC first: it plays everywhere, and some of YouTube's servers refuse open-ended requests for others.
-    return stream(kind, id, first + "bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[protocol=https]/bestaudio/best", fresh);
+    return stream("a", id, "bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[protocol=https]/bestaudio/best", fresh);
 }
 json youtube_video(const std::string &id, bool fresh) {
     if (!video_id(id)) throw Fail("Invalid video id");
@@ -229,9 +216,7 @@ fs::path youtube_cached_file(const std::string &id) {
     std::lock_guard waiting(*gate);
     const fs::path folder = local() / "audio";
     fs::create_directories(folder);
-    // Each quality keeps its own copy, so a change is heard from the next song on.
-    const std::string name = id + "-" + tier().first;
-    const fs::path file = folder / (name + ".m4a"), part = folder / (name + ".part");
+    const fs::path file = folder / (id + "-a.m4a"), part = folder / (id + "-a.part");
     std::error_code none;
     if (const auto size = fs::file_size(file, none); none || size == 0) {
         try {

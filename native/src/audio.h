@@ -22,6 +22,10 @@ void set_equalizer(const float (&gains)[5]);
 /// Speed, pitch and reverb. `clock` is the place in the song that is heard now.
 std::unique_ptr<Source> with_effects(std::unique_ptr<Source> song, std::shared_ptr<std::atomic<double>> clock);
 std::unique_ptr<Source> with_equalizer(std::unique_ptr<Source> song);
+/// Re-encodes the song at the bitrate that is set, also when that changes meanwhile. `bytes` counts what it took.
+std::unique_ptr<Source> with_bitrate(std::unique_ptr<Source> song, size_t *bytes = nullptr);
+/// The bitrate YouTube songs play at, in kbps.
+void audio_quality(int kbps);
 
 /// `fade` is for "load": the song before goes on under the new one for that many seconds.
 json play(const std::string &action, const fs::path &file, double value, double fade = 0);

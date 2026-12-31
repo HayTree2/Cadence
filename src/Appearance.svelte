@@ -1,16 +1,25 @@
 <script lang="ts">
- import { Clapperboard,X,Upload,Check,Palette,Image as Picture,Wind,RotateCcw,Ban,Flower2,Bug,Star } from '@lucide/svelte';
+ import { Clapperboard,X,Upload,Check,Palette,Image as Picture,Wind,RotateCcw,Ban,Flower2,Bug,Star,Brush,Type,Plus } from '@lucide/svelte';
  import { look,accents,effects,imageURL,saveLook,resetLook,uploadImage,saveImage,saveVideo } from './look.svelte';
  import {crossfade,pop} from './motion';
  import {choose,movable} from './media.svelte';
  import Moving from './Moving.svelte';
+ import Slider from './Slider.svelte';
+ import {engine} from './library';
+ import {own,opened,openFont,useFont,canList,installedFonts,themes,addTheme,openTheme,useTheme,stopTheme,saveThemes,dropTheme} from './custom.svelte';
  let {close}:{close:()=>void}=$props();
  let picker:HTMLInputElement,problem=$state('');
  async function pick(){const file=picker.files?.[0];picker.value='';if(!file)return;problem='';try{await uploadImage(file)}catch(e){problem=e instanceof Error?e.message:String(e)}}
+  // Runs something that may fail, and says why in the panel.
+ async function attempt(job:()=>Promise<unknown>){problem='';try{await job()}catch(e){problem=e instanceof Error?e.message:String(e)}}
+ const taken=(use:(file:File)=>Promise<void>)=>(e:Event&{currentTarget:HTMLInputElement})=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void attempt(()=>use(file))};
+ let fontFile:HTMLInputElement,cssFile:HTMLInputElement,installed=$state.raw<string[]>([]),wanted=$state(''),sure=$state(false);
+ let fonts=$derived(installed.length?installed.filter(f=>f.toLowerCase().includes(wanted.trim().toLowerCase())):look.font&&look.font!==opened?[look.font]:[]);
+ let theme=$derived(themes.list[themes.on]);
  async function film(){problem='';try{const file=await choose('Moving background',false);if(file)await saveVideo(file)}catch(e){problem=e instanceof Error?e.message:String(e)}}
  const fits=[['cover','Fill'],['contain','Whole'],['fill','Stretch']] as const;
  type Key='pageOpacity'|'bannerFade'|'darken'|'blur'|'sideOpacity'|'sideBlur'|'headOpacity'|'strength';
- const tabs=[{name:'Theme',icon:Palette},{name:'Background',icon:Picture},{name:'Effects',icon:Wind}];
+ const tabs=[{name:'Theme',icon:Palette},{name:'Background',icon:Picture},{name:'Effects',icon:Wind},{name:'Custom',icon:Brush}];
  let tab=$state('Theme');
  let picture=$derived(imageURL(look.image)),behind=$derived(!!(look.video||picture));
 </script>
@@ -30,7 +39,7 @@
   <i class={["page",{clear:behind}]} style:--a={`${look.sideOpacity}%`}><b class="head" style:--h={`${look.headOpacity}%`}></b><b></b><b class="on"></b><b></b></i>
   <i class="bar" style:--a={`${look.sideOpacity}%`} style:backdrop-filter={`blur(${look.sideBlur/3}px)`}><em></em><b></b></i>
  </div>
- <div class="group" role="group" aria-label="Appearance sections">{#each tabs as t (t.name)}<button aria-pressed={tab===t.name} onclick={()=>tab=t.name}><t.icon size={16}/>{t.name}</button>{/each}</div>
+ <div class="group" role="group" aria-label="Appearance sections">{#each tabs as t (t.name)}<button aria-pressed={tab===t.name} onclick={()=>{tab=t.name;problem=''}}><t.icon size={16}/>{t.name}</button>{/each}</div>
  <div class="body">
   {#if tab==='Theme'}
    <div class="tiles">{#each ['dark','light'] as const as s (s)}<button class={s} aria-pressed={look.scheme===s} onclick={()=>crossfade(()=>{look.scheme=s;saveLook()})}><span class="sheet"><i></i><i></i><i></i></span>{s==='dark'?'Dark':'Light'}</button>{/each}</div>
@@ -38,6 +47,10 @@
    <div class="dots">{#each accents as color (color)}<button aria-label={`Accent ${color}`} aria-pressed={!look.follow&&look.accent===color} style:background={color} onclick={()=>crossfade(()=>{look.accent=color;look.follow=false;saveLook()})}>{#if !look.follow&&look.accent===color}<Check size={20}/>{/if}</button>{/each}</div>
    <label class="switch"><span><strong>Follow the cover</strong><small>Takes the accent from the playing song's artwork.</small></span><input type="checkbox" role="switch" checked={look.follow} onchange={e=>{const on=e.currentTarget.checked;crossfade(()=>{look.follow=on;saveLook()})}}/></label>
   {:else if tab==='Background'}
+   {#if engine}<label class="dial"><span><strong>Transparency</strong><output>{look.clear}%</output></span>
+    <Slider value={look.clear} max={100} step={1} label="Transparency" move={v=>{look.clear=Math.round(v);saveLook()}}/>
+    <small>Shows your desktop behind Cadence. At 100% only words, covers and controls are left.</small>
+   </label>{/if}
    <div class="upload">
     <button class="chip" onclick={()=>picker.click()}><Upload size={16}/>{picture?'Change picture':'Upload a picture'}</button>
     {#if movable}<button class="chip" onclick={film}><Clapperboard size={16}/>{look.video?'Change video':'Choose a video'}</button>{/if}
@@ -57,6 +70,31 @@
    {@render slider('sideOpacity','Side and bottom opacity','Lets the background through both.',20,100,'%')}
    {@render slider('sideBlur','Side and bottom blur','Softens what is behind both.',0,30,'px')}
    {@render slider('headOpacity','Playlist bar opacity','The bar over a list once you scroll.',20,100,'%')}
+  {:else if tab==='Custom'}
+   <h3>Font</h3>
+   <div class="upload">
+    <button class="chip" onclick={()=>fontFile.click()}><Upload size={16}/>Open a font file</button>
+    {#if canList&&!installed.length}<button class="chip" onclick={()=>attempt(async()=>{installed=await installedFonts();if(!installed.length)throw Error('Cadence may not see the fonts on this device.')})}><Type size={16}/>Fonts on this PC</button>{/if}
+   </div>
+   {#if installed.length}<input class="field" type="search" aria-label="Search fonts" placeholder={`Search ${installed.length} fonts`} bind:value={wanted}/>{/if}
+   <div class="fonts">
+    {#snippet option(name:string,shown:string)}<button aria-pressed={look.font===name} onclick={()=>attempt(()=>useFont(name))}><span class="cut">{shown}</span><i style:font-family={name?JSON.stringify(name):"'Google Sans Flex Variable'"}>Aa 12</i></button>{/snippet}
+    {@render option('','Google Sans Flex')}
+    {#if own.name}{@render option(opened,own.name)}{/if}
+    {#each fonts as name (name)}{@render option(name,name)}{/each}
+   </div>
+   <h3>CSS theme</h3>
+   <div class="upload">
+    <button class="chip" onclick={()=>addTheme()}><Plus size={16}/>New theme</button>
+    <button class="chip" onclick={()=>cssFile.click()}><Upload size={16}/>Open a .css file</button>
+   </div>
+   {#if themes.list.length}<div class="names" role="group" aria-label="CSS themes">{#each [{name:'None'},...themes.list] as t,i (t.name)}<button class="chip" aria-pressed={themes.on===i-1} onclick={()=>{sure=false;useTheme(i-1)}}><span class="cut">{t.name}</span></button>{/each}</div>{/if}
+   {#if theme}
+    <textarea class="field" aria-label="Theme CSS" spellcheck="false" wrap="off" bind:value={theme.css} oninput={saveThemes}></textarea>
+    <label class="switch"><span><strong>Use this theme</strong><small>If it ever hides this panel, press Ctrl + Shift + X to turn it off.</small></span><input type="checkbox" role="switch" checked={!themes.off} onchange={e=>stopTheme(!e.currentTarget.checked)}/></label>
+    <button class="textbutton" onclick={()=>{if(sure)dropTheme();sure=!sure}}>{sure?`Really delete ${theme.name}?`:'Delete this theme'}</button>
+   {/if}
+   {#if problem}<small class="warn" role="alert">{problem}</small>{/if}
   {:else}
    <div class="tiles">{#each effects as name (name)}<button aria-pressed={look.effect===name} onclick={()=>{look.effect=name;saveLook()}}>{#if name==='None'}<Ban size={20}/>{:else if name==='Blossoms'}<Flower2 size={20}/>{:else if name==='Fireflies'}<Bug size={20}/>{:else}<Star size={20}/>{/if}{name}</button>{/each}</div>
    {@render slider('strength','Strength','How many particles move and how visible they are.',0,100,'%',look.effect==='None')}
@@ -64,10 +102,12 @@
   {/if}
  </div>
  <input type="file" accept="image/*" hidden aria-label="Background image" bind:this={picker} onchange={pick}/>
- <button class="textbutton reset" onclick={()=>crossfade(resetLook)}><RotateCcw size={16}/>Reset to default</button>
+ <input type="file" accept=".ttf,.otf,.woff,.woff2" hidden aria-label="Font file" bind:this={fontFile} onchange={taken(openFont)}/>
+ <input type="file" accept=".css" hidden aria-label="CSS file" bind:this={cssFile} onchange={taken(openTheme)}/>
+ <button class="textbutton reset" onclick={()=>crossfade(()=>{resetLook();useTheme(-1)})}><RotateCcw size={16}/>Reset to default</button>
 </section>
 <style>
- .studio{position:fixed;top:max(var(--title),env(safe-area-inset-top,0px) + 8px);right:8px;bottom:calc(var(--player) + var(--tabs) + 8px);z-index:15;width:min(376px,calc(100vw - 16px));display:flex;flex-direction:column;gap:16px;padding:20px;border-radius:var(--r-xl);background:var(--well);box-shadow:var(--float);overflow-y:auto;transition:opacity .2s var(--ease),transform .25s var(--ease)}
+ .studio{position:fixed;top:max(var(--title),env(safe-area-inset-top,0px) + 8px);right:8px;bottom:calc(var(--player) + var(--tabs) + 8px);z-index:15;width:min(408px,calc(100vw - 16px));display:flex;flex-direction:column;gap:16px;padding:20px;border-radius:var(--r-xl);background:var(--well);box-shadow:var(--float);overflow-y:auto;transition:opacity .2s var(--ease),transform .25s var(--ease)}
  .studio>*{flex:none}
  .top{display:flex;justify-content:space-between;align-items:center;margin:-4px -8px -4px 0}
  h3{margin-top:8px}
@@ -87,7 +127,16 @@
  .bar{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:12px}
  .bar em{width:14px;height:14px;background:var(--accent);clip-path:var(--scallop)}
  .bar b{width:40%;height:4px;background:var(--rail)}
- .group button{flex:1;background:var(--high);padding:0 8px}
+ .group button{flex:auto;background:var(--high);padding:0 6px}
+ .field{width:100%;padding:12px 14px;border:1px solid var(--edge);border-radius:var(--r-m);background:var(--stage);color:var(--text)}
+ textarea{height:280px;resize:vertical;font:12px/1.55 Consolas,ui-monospace,monospace;white-space:pre;tab-size:2}
+ textarea:focus-visible{outline:2px solid var(--lead);outline-offset:-1px}
+ .fonts{display:grid;gap:2px;max-height:264px;overflow-y:auto;border-radius:var(--r-m)}
+ .fonts button{justify-content:space-between;gap:12px;height:44px;padding:0 14px;border-radius:var(--r-s);background:var(--high);content-visibility:auto;contain-intrinsic-height:44px}
+ .fonts i{flex:none;max-width:45%;overflow:hidden;font-style:normal;font-size:18px;white-space:nowrap}
+ .names{display:flex;flex-wrap:wrap;gap:8px}
+ .names .chip{max-width:100%;background:var(--high)}
+ :is(.fonts,.names) button[aria-pressed=true]{background:var(--tonal);color:var(--on-tonal)}
  .body{display:grid;gap:16px}
  .body>*{animation:enter .35s var(--ease) backwards;animation-delay:calc((sibling-index() - 1)*30ms)}
  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -108,5 +157,6 @@
  .upload .chip{height:44px;background:var(--high)}
  .upload .chip:first-child{flex:1 0 auto}
  .reset{margin-top:auto}
+ @media(max-width:480px){.group :global(svg){display:none}.upload .chip{flex:1 0 auto}}
  @media(hover:hover){.tiles button:hover{background:var(--tonal)}}
 </style>

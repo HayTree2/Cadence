@@ -3,7 +3,8 @@
  import {onMount} from 'svelte';
  import {Check,ChevronRight,ExternalLink,Heart,ListMusic,Minus} from '@lucide/svelte';
  import {desktop} from './library';
- import {loadAccounts,signOut,openPage,spotifyBegin,spotifyPoll,entriesFor,songsFor,soundcloudConnect,deezerConnect,appleLink,ytmusicLink,importLoaded,type ProviderId,type Account,type Entry,type Loaded,type DeviceLogin} from './streaming';
+ import {loadAccounts,signOut,openPage,spotifyBegin,spotifyPoll,entriesFor,songsFor,soundcloudConnect,deezerConnect,appleLink,ytmusicLink,type ProviderId,type Account,type Entry,type DeviceLogin} from './streaming';
+ import {saveList,type Loaded} from './importer';
 
  type Service={id:ProviderId,name:string,hosts:RegExp,mark:string,placeholder?:string,help?:string};
  const services:Service[]=[
@@ -36,7 +37,7 @@
  let loaded=$state<Loaded|null>(null);
  let device=$state<DeviceLogin|null>(null);
  let progress=$state<{title:string,done:number,all:number,list:number,lists:number}|null>(null);
- let result=$state<{found:number,missed:number,solo?:number}|null>(null);
+ let result=$state<{found:number,solo?:number}|null>(null);
  let cover=$state(''),missing=$state<string[]>([]);
  let halt=$state(false),run=0;
  let root:HTMLElement,heading=$state<HTMLElement>(),field=$state<HTMLInputElement>();
@@ -50,8 +51,8 @@
   if(view==='lists')return {title:'Choose your playlists',line:name&&name!==current?.name?`${name} on ${current?.name}`:current?.name};
   if(view==='loaded')return {title:'Ready to import',line:`From ${current?.name}`};
   if(view==='importing')return {title:'Importing your songs',line:'Stay on this screen until it finishes.'};
-  if(view==='done'&&result)return result.found?{title:`${songCount(result.found)} imported`,line:result.missed?`${songCount(result.missed)} had no match on YouTube.`:''}:{title:'No songs were imported',line:result.missed?'None of them had a match on YouTube.':''};
-  return {title:'Bring your playlists to Cadence',line:'Cadence finds each song on YouTube and plays it here.'};
+  if(view==='done'&&result)return {title:result.found?`${songCount(result.found)} imported`:'No songs were imported',line:''};
+  return {title:'Bring your playlists to Cadence',line:'Cadence finds each song on YouTube when you play it.'};
  });
 
  onMount(()=>{
@@ -161,7 +162,7 @@
   if(!open||!chosen.size)return;
   const provider=open,picked=entries.filter(e=>chosen.has(e.key));
   const my=++run;halt=false;error='';busy=true;view='importing';
-  let total=0,missed=0,solo=0;const failures:string[]=[];
+  let total=0,solo=0;const failures:string[]=[];
   try{
    for(let i=0;i<picked.length;i++){
     if(my!==run||halt)break;
@@ -171,16 +172,12 @@
      const songs=await songsFor(provider,entry);
      if(my!==run||halt)break;
      cover=songs.cover||cover;
-     const done=await importLoaded(songs,async state=>{
-      if(my!==run)return;
-      progress={title:songs.title,done:state.done,all:state.all,list:i+1,lists:picked.length};
-      if(state.tracks.length)await refresh();
-     },()=>my!==run||halt);
-     total+=done.found;missed+=done.missed;if(done.found)solo=done.playlist;
+     const saved=await saveList(songs,async(done,all)=>{if(my===run)progress={title:songs.title,done,all,list:i+1,lists:picked.length}},()=>my!==run||halt);
+     await refresh();total+=saved.done;if(saved.done)solo=saved.playlist;
     }catch(e){failures.push(`${entry.title}: ${said(e)}`)}
    }
    if(my!==run)return;
-   result={found:total,missed,solo:picked.length===1?solo:undefined};
+   result={found:total,solo:picked.length===1?solo:undefined};
    error=failures.join('\n');
    view='done';busy=false;progress=null;
   }catch(e){if(my===run){error=said(e);busy=false;progress=null;view='lists'}}
@@ -191,13 +188,9 @@
   halt=false;error='';busy=true;view='importing';
   progress={title:songs.title,done:0,all:songs.songs.length,list:1,lists:1};
   try{
-   const done=await importLoaded(songs,async state=>{
-    if(my!==run)return;
-    progress={title:songs.title,done:state.done,all:state.all,list:1,lists:1};
-    if(state.tracks.length)await refresh();
-   },()=>my!==run||halt);
-   if(my!==run)return;
-   result={found:done.found,missed:done.missed,solo:done.playlist};
+   const saved=await saveList(songs,async(done,all)=>{if(my===run)progress={title:songs.title,done,all,list:1,lists:1}},()=>my!==run||halt);
+   await refresh();if(my!==run)return;
+   result={found:saved.done,solo:saved.playlist};
    view='done';busy=false;progress=null;
   }catch(e){if(my===run){error=said(e);busy=false;progress=null;view='loaded'}}
  }

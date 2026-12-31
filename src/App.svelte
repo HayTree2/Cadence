@@ -20,11 +20,12 @@
  import {flip} from 'svelte/animate';
  import {calm,enter,pop,slideFrom} from './motion';
  import Updater from './Updater.svelte';
- import {look,tint,imageURL,loadLook,applyLook} from './look.svelte';
+ import {look,tint,imageURL,loadLook,applyLook,glideLook,applyClear} from './look.svelte';
+ import {loadCustom,paint} from './custom.svelte';
  import {coverColor} from './tint';
  import Discord from './Discord.svelte';
  import {discord,loadDiscord,showOnDiscord} from './presence.svelte';
- import {importList,outside} from './importer';
+ import {importList,locate,outside,saveList} from './importer';
  import Cropper from './Cropper.svelte';
  import Wrapped from './Wrapped.svelte';
  import EditDetails from './EditDetails.svelte';
@@ -106,7 +107,7 @@
  let cropping=$state.raw<File>();
  let selecting=$state(false),chosen=$state.raw(new Set<number>());
  const player=new Playback(notify,()=>version++);
- $effect(applyLook);
+ $effect(applyLook);$effect(glideLook);$effect(applyClear);$effect(paint);
  // The accent follows the cover, when asked to. A song without one gets the chosen colour back.
  $effect(()=>{
   const cover=look.follow&&player.current?art(player.current):'';let stale=false;
@@ -147,7 +148,7 @@
   const returns=android?onBackButtonPress(backButton):undefined;
   const progress=desktop?listen<Progress>('scan-progress',e=>{scanning=`Scanning, ${e.payload.found} found`;version++}):undefined;
   (async()=>{
-   await init();await prepare();await prepareEdits();await prepareBanners();await loadEqualizer();await loadLook();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
+   await init();await prepare();await prepareEdits();await prepareBanners();await loadEqualizer();await loadLook();await loadCustom();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
    const first=await one<Track>('SELECT * FROM tracks ORDER BY id DESC LIMIT 1');
    await player.init(first);ready=true;stopRecording=record(player);
    await loadLastfm();if(desktop)stopScrobbling=scrobble(player);await loadDiscord();stopDiscord=showOnDiscord(player);if(android)stopMedia=nowPlaying(player);
@@ -270,7 +271,7 @@
  async function pin(id:number){
   pinned=pinned.includes(id)?pinned.filter(x=>x!==id):[...pinned,id];await setting('pinned',JSON.stringify(pinned));
  }
- async function copyLink(t:Track){await navigator.clipboard.writeText('https://www.youtube.com/watch?v='+t.locator);notify('Link copied')}
+ async function copyLink(t:Track){if(!await locate(t)){notify('This song was not found on YouTube.');return}await navigator.clipboard.writeText('https://www.youtube.com/watch?v='+t.locator);notify('Link copied')}
  function chooseIcon(id:number){iconFor=id;picker.value='';picker.click()}
  async function setIcon(id:number,cover:string){await db.execute('UPDATE playlists SET cover=? WHERE id=?',[cover,id]);await refresh()}
  function upload(){cropping=picker.files?.[0]}
@@ -393,23 +394,15 @@
    await db.execute("DELETE FROM tracks WHERE source='local' AND locator IN (SELECT value FROM json_each(?))",[JSON.stringify([...await hidden()])]);await refresh();go('local');notify(`${stats.found} added or updated, ${stats.unchanged} unchanged, ${stats.skipped} skipped`);
   }catch(e){error(e)}finally{scanning=''}
  }
- // A list from another service: its songs are looked for on YouTube, a few at a time, and saved as they are found.
- let finding=$state(''),halt=false;
+ // A list from another service. Its songs are looked for on YouTube when they are about to play.
+ let bringing=$state(false);
  async function bring(link:string){
-  finding='Reading the list…';halt=false;
+  bringing=true;
   try{
-   let playlist=0;
-   const {title,found,missed,cut}=await importList(link,{
-    stopped:()=>halt,
-    step:async(title,tracks,done,all)=>{
-     if(tracks.length){playlist||=await create(title);for(const t of tracks)await addTo(playlist,(await put(t)).id);await refresh()}
-     finding=`Finding ${done} of ${all}`;
-    },
-   });
-   if(!playlist){notify('None of these songs were found on YouTube.');return}
+   const list=await importList(link),{playlist,done}=await saveList(list);await refresh();
    ytQuery='';if(page==='youtube')go(String(playlist));
-   notify(`${found} added to ${title}${missed?`, ${missed} not found`:''}${cut?'. Spotify only shows the first 100 songs of a list':''}`);
-  }finally{finding=''}
+   notify(`${done} added to ${list.title}${list.cut?'. Spotify only shows the first 100 songs of a list':''}`);
+  }finally{bringing=false}
  }
  async function youtube(){
   const q=ytQuery.trim();if(!q||busy)return;busy=true;
@@ -437,7 +430,7 @@
   const arrow=e.key==='ArrowRight'||e.key==='ArrowLeft';
   // The focused timeline would otherwise take the arrows and move by its 0.1s step.
   const timeline=arrow&&e.target instanceof HTMLInputElement&&!!e.target.closest('.timeline');
-  if((e.target instanceof HTMLInputElement&&!timeline) || e.target instanceof HTMLSelectElement || e.target instanceof HTMLOptionElement || e.altKey||e.ctrlKey||e.metaKey)return;
+  if((e.target instanceof HTMLInputElement&&!timeline) || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLOptionElement || e.altKey||e.ctrlKey||e.metaKey)return;
   if(e.code==='Space'){e.preventDefault();if(!e.repeat)toggle()}
   else if(arrow){e.preventDefault();player.skip(e.key==='ArrowLeft'?-5:5)}
  }
@@ -527,7 +520,7 @@
   {#if page==='youtube'}
    <section class={['connect',{raised:scroll>0}]} bind:offsetHeight={connectHeight}><h2>YouTube Search</h2>
     {#if desktop}<div class="group kinds" role="group" aria-label="Search for">{#each ['songs','albums','artists','playlists'] as kind (kind)}<button aria-pressed={ytKind===kind} onclick={()=>ytKind=kind as Kind}>{kind[0].toUpperCase()+kind.slice(1)}</button>{/each}</div>{/if}
-    <form onsubmit={e=>{e.preventDefault();if(phone.current)(document.activeElement as HTMLElement).blur();youtube()}}><input aria-label="Search YouTube" placeholder={engine?'Search, or paste a YouTube, Spotify, Apple Music or Deezer link':'Search, or paste a video or playlist link'} bind:value={ytQuery} required/><button class="primary" disabled={busy}>{finding||(busy?'Searching…':parseLink(ytQuery)?.list||outside(ytQuery)?'Import':'Search')}</button>{#if finding}<button class="tonal" type="button" style:align-self="center" onclick={()=>halt=true}>Stop</button>{/if}</form>
+    <form onsubmit={e=>{e.preventDefault();if(phone.current)(document.activeElement as HTMLElement).blur();youtube()}}><input aria-label="Search YouTube" placeholder={engine?'Search, or paste a YouTube, Spotify, Apple Music or Deezer link':'Search, or paste a video or playlist link'} bind:value={ytQuery} required/><button class="primary" disabled={busy}>{bringing?'Importing…':(busy?'Searching…':parseLink(ytQuery)?.list||outside(ytQuery)?'Import':'Search')}</button></form>
     {#if !desktop}<p>Video links work without a key. Search and playlist imports need a <button class="accent" onclick={()=>modal('Settings')}>YouTube Data API key</button>.</p>{/if}
    </section>
   {/if}
@@ -588,7 +581,7 @@
 <Tabs tabs={[...navigation,{id:'lists',label:'Playlists',tab:'Playlists',icon:ListMusic}]} at={navOpen||list?navigation.length:navigation.findIndex(item=>item.id===page)} choose={section}/>
 {#if menu}<ContextMenu head={menuHead()} quick={quick()} items={entries()} x={mx} y={my} close={()=>menu=''}/>{/if}
 {#if news}<WhatsNew close={()=>{news=false;setting('whatsnew','1.2').catch(error)}}/>{/if}
-{#if equalizing}<Equalizer file={player.file} fail={error} close={()=>equalizing=false}/>{/if}
+{#if equalizing}<Equalizer file={player.file} youtube={player.current?.source==='youtube'} fail={error} close={()=>equalizing=false}/>{/if}
 {#if editing}<EditDetails tracks={editing} fail={error} done={changed=>void edited(changed).catch(error)}/>{/if}
 <input type="file" accept="image/*" hidden bind:this={picker} onchange={upload}/>
 {#if cropping}<Cropper file={cropping} fail={error} done={cover=>{cropping=undefined;if(cover)void setIcon(iconFor,cover).catch(error)}}/>{/if}

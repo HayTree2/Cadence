@@ -217,6 +217,59 @@ static std::string bytes(std::string_view hexes) {
     for (size_t i = 0; i < hexes.size(); i += 2) out += (char)std::stoi(std::string(hexes.substr(i, 2)), nullptr, 16);
     return out;
 }
+// A one-second tone with the header YouTube gives about half its songs. Windows alone reads it as empty.
+static void moved_start() {
+    auto song = open_song("native/tests/moved-start.m4a");
+    const auto whole = everything(*song);
+    CHECK(std::abs((double)whole.size() / song->channels / song->rate - 1) < .1);
+    CHECK(*std::max_element(whole.begin(), whole.end()) > .05f);
+    song->seek(.5);
+    CHECK(std::abs((double)everything(*song).size() / song->channels / song->rate - .5) < .1);
+    const auto empty = fs::temp_directory_path() / "cadence-empty-test.m4a";
+    CHECK(write_file(empty, read_file("native/tests/moved-start.m4a").substr(0, 700)));
+    CHECK(fails([&] { open_song(empty); })); // Not a song that has already ended.
+    fs::remove(empty);
+}
+
+// Every bitrate on the slider is what the song really gets, and it is heard.
+static void bitrates() {
+    std::vector<float> song;
+    unsigned seed = 1;
+    const auto noise = [&] { return (float)((seed = seed * 1103515245 + 12345) >> 16 & 32767) / 32767 - .5f; };
+    for (unsigned i = 0; i < 48000 * 3; i++) for (int side = 0; side < 2; side++) song.push_back(.2f * noise() + .2f * std::sin(2 * PI * 440 * (float)i / 48000));
+    const auto plain = [&](unsigned rate = 48000) {
+        auto s = std::make_unique<Samples>(2, song);
+        s->rate = rate;
+        return s;
+    };
+    float before = 1e9f;
+    for (int wanted : {64, 100, 128, 204, 320, 364}) {
+        audio_quality(wanted);
+        size_t bytes = 0;
+        const auto heard = everything(*with_bitrate(plain(), &bytes));
+        float off = 0;
+        CHECK(heard.size() == song.size());
+        for (size_t i = 0; i < song.size(); i++) off += (heard[i] - song[i]) * (heard[i] - song[i]);
+        const double real = bytes * 8 / 1000. / std::ceil((48000 * 3 + 312) / 960.) / .02;
+        printf("asked %d kbps, got %.1f, difference from the song %.4f\n", wanted, real, std::sqrt(off / song.size()));
+        CHECK(std::abs(real - wanted) < .5);
+        CHECK(off < before);
+        before = off;
+    }
+    CHECK(std::sqrt(before / song.size()) < .03f);
+    // A change counts at once, in the middle of a song. A place that is picked is the place that plays.
+    size_t bytes = 0;
+    auto playing = with_bitrate(plain(44100), &bytes);
+    audio_quality(64);
+    take(*playing, 48000);
+    const size_t low = bytes;
+    audio_quality(364);
+    take(*playing, 48000);
+    CHECK((bytes - low) > low * 5);
+    playing->seek(2);
+    CHECK(std::abs((double)everything(*playing).size() / 2 / 48000 - (48000 * 3 / 44100. - 2)) < .01);
+}
+
 static void updates() {
     CHECK(newer("1.10.0", "1.9.9") && newer("v2.0.0", "1.2.0") && newer("1.2.0", "1.2.0-beta") && !newer("1.2.0", "1.2.0") && !newer("1.1.9", "1.2.0") && !newer("", "1.2.0"));
     // The first three examples of RFC 8032.
@@ -283,6 +336,11 @@ static void lists() {
     CHECK(s["title"] == "Mix" && s["songs"].size() == 1 && s["songs"][0] == json({{"title", "One"}, {"artist", "A, B"}, {"duration", 61}}));
     const json a = parse_apple("<meta property=\"og:title\" content=\"Rock &amp; Roll by Them on Apple Music\"><script type=\"x\" id=\"serialized-server-data\">[{\"items\":[{\"title\":\"Two\",\"artistName\":\"\",\"duration\":90000,\"contentDescriptor\":{\"kind\":\"song\",\"identifiers\":{\"storeAdamID\":\"5\"}}},{\"title\":\"Film\",\"duration\":1,\"contentDescriptor\":{\"kind\":\"video\"}}]}]</script>");
     CHECK(a["title"] == "Rock & Roll" && a["songs"].size() == 1 && a["songs"][0]["artist"] == "Them" && a["songs"][0]["duration"] == 90);
+    // Covers come along where the page has the right one.
+    const auto spotify = [](const std::string &type) { return parse_spotify("<script id=\"__NEXT_DATA__\">{\"props\":{\"pageProps\":{\"state\":{\"data\":{\"entity\":{\"type\":\"" + type + "\",\"name\":\"Al\",\"visualIdentity\":{\"image\":[{\"url\":\"https://i/1\"}]},\"trackList\":[{\"title\":\"One\",\"subtitle\":\"A\",\"duration\":1000}]}}}}}}</script>")["songs"][0]; };
+    CHECK(text(spotify("album"), "cover") == "https://i/1" && text(spotify("album"), "album") == "Al" && !spotify("playlist").contains("cover"));
+    const json pictured = parse_apple("<script id=\"serialized-server-data\">[{\"title\":\"Two\",\"duration\":1000,\"artwork\":{\"dictionary\":{\"url\":\"https://i/{w}x{h}bb.{f}\"}},\"contentDescriptor\":{\"kind\":\"song\"}}]</script>");
+    CHECK(text(pictured["songs"][0], "cover") == "https://i/300x300bb.jpg");
     CHECK(parse_spotify("<html>")["songs"].empty() && parse_apple("")["songs"].empty() && parse_spotify("<script id=\"__NEXT_DATA__\">{broken</script>")["songs"].empty());
     CHECK(fails([] { discord_show("12", json()); }));
 }
@@ -290,7 +348,7 @@ static void lists() {
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
-    struct { const char *name; void (*run)(); } all[] = {{"effects", effects}, {"equalizer", equalizer}, {"scanner", scanner}, {"lyrics and Last.fm", words}, {"media", media}, {"window drag", drag}, {"streams", streams}, {"updates", updates}, {"levels", levels}, {"lists", lists}};
+    struct { const char *name; void (*run)(); } all[] = {{"effects", effects}, {"equalizer", equalizer}, {"scanner", scanner}, {"lyrics and Last.fm", words}, {"media", media}, {"window drag", drag}, {"streams", streams}, {"moved start", moved_start}, {"bitrates", bitrates}, {"updates", updates}, {"levels", levels}, {"lists", lists}};
     for (auto &t : all) {
         try { t.run(); } catch (const std::exception &e) { printf("FAILED %s: %s\n", t.name, e.what()); return 1; }
         printf("ok  %s\n", t.name);

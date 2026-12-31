@@ -11,8 +11,11 @@ static json inside(const std::string &html, const std::string &id) {
     const auto from = name == html.npos ? name : html.find('>', name), to = from == html.npos ? from : html.find("</script>", from);
     return to == html.npos ? json() : json::parse(html.begin() + from + 1, html.begin() + to, nullptr, false);
 }
-static json song(const std::string &title, const std::string &artist, const json &length, double unit) {
-    return {{"title", title}, {"artist", artist}, {"duration", length.is_number() ? (uint64_t)(std::max(0., length.get<double>()) / unit) : 0}};
+static json song(const std::string &title, const std::string &artist, const json &length, double unit, const std::string &cover = "", const std::string &album = "") {
+    json made = {{"title", title}, {"artist", artist}, {"duration", length.is_number() ? (uint64_t)(std::max(0., length.get<double>()) / unit) : 0}};
+    if (!cover.empty()) made["cover"] = cover;
+    if (!album.empty()) made["album"] = album;
+    return made;
 }
 
 json parse_spotify(const std::string &html) {
@@ -20,12 +23,15 @@ json parse_spotify(const std::string &html) {
     const json *entity = &page;
     for (const char *key : {"props", "pageProps", "state", "data", "entity"}) entity = &at(*entity, key);
     json songs = json::array();
+    // The page only has the picture of the whole list, which is right for the songs of an album.
+    const bool album = text(*entity, "type") == "album";
+    const auto cover = album ? text(at(at(at(*entity, "visualIdentity"), "image"), (size_t)0), "url") : "";
     if (auto &list = at(*entity, "trackList"); list.is_array())
         for (auto &t : list) {
             // Artists are set apart by a comma and a space that cannot break.
             auto artist = text(t, "subtitle");
             for (size_t i; (i = artist.find("\xc2\xa0")) != artist.npos;) artist.replace(i, 2, " ");
-            if (!text(t, "title").empty()) songs.push_back(song(text(t, "title"), artist, at(t, "duration"), 1000));
+            if (!text(t, "title").empty()) songs.push_back(song(text(t, "title"), artist, at(t, "duration"), 1000, cover, album ? text(*entity, "name") : ""));
         }
     return {{"title", text(*entity, "name")}, {"songs", songs}};
 }
@@ -40,7 +46,10 @@ json parse_apple(const std::string &html) {
             auto &about = at(node, "contentDescriptor");
             const auto title = text(node, "title"), id = text(at(about, "identifiers"), "storeAdamID");
             if (text(about, "kind") == "song" && !title.empty() && at(node, "duration").is_number()) {
-                if (seen.insert(id).second) songs.push_back(song(title, text(node, "artistName"), at(node, "duration"), 1000));
+                auto cover = text(at(at(node, "artwork"), "dictionary"), "url");
+                for (auto [from, to] : {std::pair{"{w}", "300"}, {"{h}", "300"}, {"{f}", "jpg"}})
+                    if (const auto i = cover.find(from); i != cover.npos) cover.replace(i, 3, to);
+                if (seen.insert(id).second) songs.push_back(song(title, text(node, "artistName"), at(node, "duration"), 1000, cover));
                 return;
             }
         }
@@ -74,7 +83,10 @@ static json deezer(const std::string &kind, const std::string &id) {
         const json part = ask(base + "/tracks?limit=100&index=" + std::to_string(from));
         auto &list = at(part, "data");
         if (!list.is_array() || list.empty()) break;
-        for (auto &t : list) songs.push_back(song(text(t, "title"), text(at(t, "artist"), "name"), at(t, "duration"), 1));
+        for (auto &t : list) {
+            auto &album = kind == "album" ? about : at(t, "album");
+            songs.push_back(song(text(t, "title"), text(at(t, "artist"), "name"), at(t, "duration"), 1, text(album, "cover_medium"), text(album, "title")));
+        }
     }
     return {{"title", text(about, "title")}, {"songs", songs}};
 }

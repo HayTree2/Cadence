@@ -7,7 +7,7 @@
  import {invoke} from '@tauri-apps/api/core';
  import {engine} from './library';
  import {mixing,setFade,setEven,equalizer,bands,presets,setGains,effects,effectPresets,setEffects,quality,setQuality,type Effects} from './sound.svelte';
- let {file,close,fail}:{file:string,close:()=>void,fail:(e:unknown)=>void}=$props();
+ let {file,youtube,close,fail}:{file:string,youtube:boolean,close:()=>void,fail:(e:unknown)=>void}=$props();
  let box:HTMLDialogElement;
  const tabs=[{name:'Effects',icon:AudioLines},{name:'Equalizer',icon:SlidersHorizontal},{name:'Quality',icon:Gauge}];
  let tab=$state('Effects');
@@ -20,7 +20,7 @@
   {key:'reverb',name:'Reverb',min:0,max:100,step:1,say:v=>`${v}%`},
   {key:'bass',name:'Bass boost',min:0,max:12,step:1,say:v=>`${v?'+':''}${v} dB`},
  ];
- // What the song playing now really has, read from its file.
+ // What the file of the song playing now has. The Windows engine plays YouTube's at the bitrate that is set.
  let real=$state<number|null>(null);
  $effect(()=>{
   if(tab!=='Quality'||!file){real=null;return}
@@ -28,6 +28,7 @@
   invoke<number|null>('bitrate',{path:file}).then(kbps=>{if(!stale)real=kbps}).catch(()=>{if(!stale)real=null});
   return ()=>{stale=true};
  });
+ const ceiling=engine?'YouTube bitrate':'Highest YouTube bitrate';
  const set=(gains:number[])=>setGains(gains).catch(fail);
  // A preset glides every band to its place. A band being dragged follows the hand.
  const shown=new Tween([...equalizer.gains],{easing:quintOut});let byHand=false,gliding=$state(false);
@@ -53,11 +54,16 @@
    </label>
   {/each}
   {:else if tab==='Quality'}
-  <label class="dial"><span><strong>Highest YouTube bitrate</strong><output>{quality.limit} kbps</output></span>
-   <input type="range" aria-label="Highest YouTube bitrate" min="64" max="364" step="4" value={quality.limit} style:--fill={`${(quality.limit-64)/3}%`} oninput={e=>setQuality(e.currentTarget.valueAsNumber).catch(fail)}/>
+  <label class="dial"><span><strong>{ceiling}</strong><output>{quality.limit} kbps</output></span>
+   <input type="range" aria-label={ceiling} min="64" max="364" step="4" value={quality.limit} style:--fill={`${(quality.limit-64)/3}%`} oninput={e=>setQuality(e.currentTarget.valueAsNumber).catch(fail)}/>
   </label>
-  {#if real}<p><strong>This song plays at {real} kbps.</strong></p>{/if}
-  <p>Cadence takes the best stream YouTube has within this limit, from the next song on. Most videos stop at about 130 kbps, and no setting can add detail that is not there.</p>
+  {#if engine}
+   {#if real}<p><strong>This song plays at {youtube?quality.limit:real} kbps.</strong>{#if youtube}{' '}YouTube sent it at {real}.{/if}</p>{/if}
+   <p>Cadence re-encodes YouTube songs to this bitrate while they play. Above what YouTube sent, the sound does not get better.</p>
+  {:else}
+   {#if real}<p><strong>This song plays at {real} kbps.</strong></p>{/if}
+   <p>Cadence takes the best stream YouTube has within this limit, from the next song on. Most videos stop at about 130 kbps, and no setting can add detail that is not there.</p>
+  {/if}
   <p>Your own files always play at their full bitrate.</p>
   {#if engine}
    <label class="dial"><span><strong>Blend into the next song</strong><output>{mixing.fade?`${mixing.fade} s`:'Off'}</output></span>

@@ -82,6 +82,22 @@ static json choose(const json &options, bool saving) {
     return out;
 }
 
+/// Lets what is behind the window show wherever the page paints nothing.
+static void see_through(bool on) {
+    // Windows mixes a window by its alpha once it has a blur region, even one that covers nothing.
+    const HRGN nowhere = CreateRectRgn(0, 0, -1, -1);
+    const DWM_BLURBEHIND glass{DWM_BB_ENABLE | DWM_BB_BLURREGION, on, nowhere, FALSE};
+    DwmEnableBlurBehindWindow(window, &glass);
+    DeleteObject(nowhere);
+    // Black is painted without alpha. It has to get under the page too, where the window does not paint otherwise.
+    static const auto plain = GetClassLongPtrW(window, GCLP_HBRBACKGROUND);
+    const auto style = GetWindowLongPtrW(window, GWL_STYLE);
+    SetClassLongPtrW(window, GCLP_HBRBACKGROUND, on ? reinterpret_cast<LONG_PTR>(GetStockObject(BLACK_BRUSH)) : plain);
+    SetWindowLongPtrW(window, GWL_STYLE, on ? style & ~WS_CLIPCHILDREN : style | WS_CLIPCHILDREN);
+    InvalidateRect(window, nullptr, TRUE);
+    if (ComPtr<ICoreWebView2Controller2> c; SUCCEEDED(controller.As(&c))) c->put_DefaultBackgroundColor(on ? COREWEBVIEW2_COLOR{} : COREWEBVIEW2_COLOR{255, 0x0f, 0x0d, 0x0e});
+}
+
 static std::string words(const json &args, const char *key) { return args.at(key).get<std::string>(); }
 static bool set(const json &args, const char *key) { return at(args, key).is_boolean() && at(args, key).get<bool>(); }
 
@@ -135,6 +151,7 @@ static std::string answer(const std::string &cmd, const json &args) {
     if (cmd == "lastfm_start") return dump(lastfm_start());
     if (cmd == "lastfm_finish") return dump(lastfm_finish(words(args, "token")));
     if (cmd == "lastfm_send") return lastfm_send(words(args, "session"), set(args, "now"), args.at("plays")), "null";
+    if (cmd == "see_through") return see_through(set(args, "on")), "null";
     if (cmd == "keep_media") return dump(keep_media(roaming() / "media", wide(words(args, "path"))));
     if (cmd == "drop_media") return drop_media(roaming() / "media", wide(words(args, "path"))), "null";
     if (cmd == "save_picture") return save_picture(words(args, "path"), words(args, "data")), "null";
@@ -214,8 +231,8 @@ static void received(const std::string &message) {
         }
     } else if (cmd.starts_with("plugin:sql|")) data.add(std::move(call));
     else if (cmd == "audio" || cmd == "effects" || cmd == "equalizer" || cmd == "even_loudness") sound.add(std::move(call));
-    // Asked for many times a second, and answered in microseconds.
-    else if (cmd == "spectrum") serve(call);
+    // The first is asked for many times a second, and answered in microseconds. The second belongs to the window's own thread.
+    else if (cmd == "spectrum" || cmd == "see_through") serve(call);
     else
         std::thread([call = std::move(call), dialog = cmd.starts_with("plugin:dialog|")] {
             // Windows' file dialogs need a thread of their own kind.
@@ -373,6 +390,9 @@ static void fit() {
     // The page covers the top edge, so a thin window above it takes the mouse there for resizing.
     const int thick = GetSystemMetricsForDpi(SM_CYFRAME, GetDpiForWindow(window));
     SetWindowPos(edge, HWND_TOP, 0, 0, IsZoomed(window) ? 0 : area.right, thick, SWP_NOACTIVATE);
+    // Windows paints one line of its title bar under the top of the page, seen once the page is see-through. This clears it.
+    const MARGINS line{0, 0, !IsZoomed(window), 0};
+    DwmExtendFrameIntoClientArea(window, &line);
 }
 
 static void start(ICoreWebView2Controller *made) {
@@ -403,6 +423,14 @@ static void start(ICoreWebView2Controller *made) {
         PWSTR value = nullptr;
         args->get_Source(&value);
         if (take(value).starts_with(HOME) && SUCCEEDED(args->TryGetWebMessageAsString(&value))) received(take(value));
+        return S_OK;
+    }).Get(), nullptr);
+    // The names of the fonts on this PC, for the font list.
+    page->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>([](ICoreWebView2 *, ICoreWebView2PermissionRequestedEventArgs *args) {
+        COREWEBVIEW2_PERMISSION_KIND kind;
+        PWSTR value = nullptr;
+        args->get_Uri(&value);
+        if (take(value).starts_with(HOME) && SUCCEEDED(args->get_PermissionKind(&kind)) && kind == COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS) args->put_State(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
         return S_OK;
     }).Get(), nullptr);
     // The window only ever shows the app itself; anything else belongs in the browser.
@@ -553,7 +581,9 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int show) {
     // Windows chooses the place by the size, so that the whole window is on the screen.
     const SIZE first = outer(1300, 866, GetDpiForSystem());
     window = CreateWindowExW(WS_EX_APPWINDOW, L"Cadence", L"Cadence", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, first.cx, first.cy, nullptr, nullptr, self, nullptr);
-    edge = CreateWindowExW(0, L"CadenceEdge", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, window, nullptr, self, nullptr);
+    // Next to invisible, or it would cover the page's first line of pixels. Fully invisible, it would miss the mouse.
+    edge = CreateWindowExW(WS_EX_LAYERED, L"CadenceEdge", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, window, nullptr, self, nullptr);
+    SetLayeredWindowAttributes(edge, 0, 1, LWA_ALPHA);
     // The page draws the edge. Windows 10 has no such border and refuses, which is fine.
     const COLORREF color = DWMWA_COLOR_NONE;
     DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &color, sizeof color);

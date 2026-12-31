@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { byId, db, setting, getSetting, desktop, engine, type Track } from './library';
 import { loadAPI } from './youtube';
+import {locate} from './importer';
 import {untrack} from 'svelte';
 import {attachWebAudio,detachWebAudio,resumeWebAudio} from './webaudio';
 import {altered,effects,mixing,tempo} from './sound.svelte';
@@ -133,8 +134,7 @@ export class Playback {
    done++;
    const key=t.locator;if(this.prefetching.has(key))continue;
    this.prefetching.add(key);
-   void invoke('youtube_audio',{id:key,fresh:false})
-    .then(()=>invoke('youtube_cached_audio',{id:key}))
+   void locate(t).then(async found=>{if(!found)return;await invoke('youtube_audio',{id:t.locator,fresh:false});await invoke('youtube_cached_audio',{id:t.locator})})
     .catch(()=>{this.prefetching.delete(key)});
   }
  }
@@ -220,8 +220,11 @@ export class Playback {
  // Spotify-style metadata refresh: adopt the title/artist/duration the backend learned.
  private adopt(t:Track,title:string,artist:string,duration:number){
   const d=Math.round(duration);if(!title||!d)return;
-  if(t.title==='YouTube video'||Math.abs(t.duration-d)>1){
-   t.title=title;t.artist=artist||t.artist;t.duration=d;
+  const unnamed=t.title==='YouTube video';
+  if(unnamed||Math.abs(t.duration-d)>1){
+   // A song that has a name keeps it: an imported one is not called what its video is called.
+   if(unnamed){t.title=title;t.artist=artist||t.artist}
+   t.duration=d;
    if(t.id>0)void db.execute('UPDATE tracks SET title=?,artist=?,duration=? WHERE id=?',[t.title,t.artist,d,t.id]).then(this.refresh);
   }
  }
@@ -230,6 +233,13 @@ export class Playback {
  // so one failed load is re-resolved (fresh) and resumes where it left off. If resolution
  // itself fails, fall back to the official embed so the track can still play.
  private async youtubeAudio(t:Track,token:number,fresh=false,resume=0,attempt=0){
+  const located=await locate(t).catch(e=>{if(token===this.session)this.settle();throw e});
+  if(token!==this.session)return;
+  if(!located){
+   this.settle();this.notify(`"${t.title}" was not found on YouTube.`);
+   if(this.index+1<this.order.length)this.next();else this.playing=false;
+   return;
+  }
   const started=performance.now();
   let info:Stream;
   try{info=await invoke<Stream>('youtube_audio',{id:t.locator,fresh})}
