@@ -1,7 +1,7 @@
 <script module lang="ts">
  import {relief} from './relief';
- const styles=['Cava','Galaxy','Waves','Tunnel','Chaos'] as const;
- const flashes=(name:string)=>name==='Chaos';
+ const styles=['Cava','Galaxy','Waves','Tunnel','Neon'] as const;
+ const flashes=(name:string)=>name==='Neon';
  // Kept while the app runs, so the visuals are there at once when they are opened again.
  let kept:typeof styles[number]|undefined;
  const cover=new Image();cover.crossOrigin='anonymous';
@@ -19,7 +19,7 @@
  import {party} from './party';
  let {track,playing,close}:{track:Track,playing:boolean,close:()=>void}=$props();
  let style=$state(kept);
- // Chaos flashes, so the first switch to it asks. The answer is kept and it does not ask again.
+ // Neon flashes, so the first switch to it asks. The answer is kept and it does not ask again.
  let warned=false,asking=$state<typeof styles[number]|null>(null);
  function choose(name:typeof styles[number]){
   if(flashes(name)&&!warned){asking=name;return}
@@ -31,7 +31,8 @@
  onMount(()=>{
   void Promise.all([getSetting('visual'),getSetting('visual-warned')]).then(([v,seen])=>{
    warned=seen==='yes';
-   const known=styles.find(s=>s===v);style=kept??=known&&(!flashes(known)||warned)?known:'Cava';
+   // Neon took Chaos's place.
+   const known=styles.find(s=>s===(v==='Chaos'?'Neon':v));style=kept??=known&&(!flashes(known)||warned)?known:'Cava';
   });
   const ctx=canvas.getContext('2d')!,still=calm();
   const level=new Float32Array(64),ring=new Float32Array(AROUND);
@@ -44,7 +45,7 @@
    player.left=(w-bar.offsetWidth)/2;player.top=bar.offsetTop;player.tall=bar.offsetHeight;
    roof=(parseFloat(getComputedStyle(section).getPropertyValue('--title'))||0)+8;
   };
-  const chaos=party(canvas,ctx);let before:typeof style=style;
+  const neon=party(canvas,ctx);let before:typeof style=style;
   const observer=new ResizeObserver(size);observer.observe(canvas);observer.observe(bar);size();
   // The style buttons above stay clear.
   const top=104;
@@ -92,11 +93,11 @@
    const gap=Math.min(100,now-last);last=now;
    if(document.hidden||!style)return;
    // Nothing moves once the music has stopped and the picture has settled.
-   const own=style!=='Waves'&&style!=='Chaos',most=own?Math.max(0,...bars):Math.max(...level),state=`${style} ${cover.src} ${cover.complete}`;
-   quiet=playing||most>=.004||(style==='Chaos'&&chaos.busy)?0:quiet+gap/1000;
+   const own=style!=='Waves'&&style!=='Neon',most=own?Math.max(0,...bars):Math.max(...level),state=`${style} ${cover.src} ${cover.complete}`;
+   quiet=playing||most>=.004||(style==='Neon'&&neon.busy)?0:quiet+gap/1000;
    if(quiet>LINGERS&&drawn===state)return;
    drawn=quiet>LINGERS?state:'';
-   if(before!==style){if(before==='Chaos')chaos.stop();before=style}
+   if(before!==style){if(before==='Neon')neon.stop();before=style}
    const n=style==='Cava'?Math.max(1,Math.floor((w-8)/48)):32;
    if(own&&n!==count){count=n;smooth=smoother(n*2);bands=[]}
    if(!waiting&&now-asked>(own?5:15)){
@@ -107,7 +108,7 @@
     for(let i=0;i<64;i++){const to=(target[i]??0)/255;level[i]+=(to-level[i])*(1-Math.exp(-gap/(to>level[i]?28:still?320:150)))}
     if(!still)phase+=gap/1000*(.35+mean(0,32)*1.5);
     // It smears its own last picture, so the canvas is not cleared for it.
-    if(style==='Chaos'){chaos.draw(now,gap,level,w,h,playing,still);return}
+    if(style==='Neon'){neon.draw(now,gap,level,w,h,playing,still,track.id);return}
    }
    const css=getComputedStyle(section),accent=css.getPropertyValue('--accent'),light=css.getPropertyValue('--on-art');
    ctx.clearRect(0,0,w,h);ctx.globalAlpha=1;ctx.fillStyle=accent;
@@ -128,7 +129,7 @@
    depth.draw('Tunnel',{...view,x,y,inner:r*1.14,room:0});disc(x,y,r);
   }
   frame=requestAnimationFrame(draw);
-  return ()=>{cancelAnimationFrame(frame);observer.disconnect();chaos.stop();depth?.canvas.remove()};
+  return ()=>{cancelAnimationFrame(frame);observer.disconnect();neon.stop();depth?.canvas.remove()};
  });
 </script>
 <section class="visual" aria-label="Visualizer" bind:this={section} data-style={style}>
@@ -138,7 +139,7 @@
  {#if asking}
   <div class="warn" role="alertdialog" aria-modal="true" aria-labelledby="warn-title" aria-describedby="warn-text">
    <h2 id="warn-title">Flashing lights</h2>
-   <p id="warn-text">Chaos fills the screen with warping bright colours and flips to negative with the beat. It may trigger seizures in people with photosensitive epilepsy.</p>
+   <p id="warn-text">Neon fills the screen with warping bright colours and pulses with the beat. It may trigger seizures in people with photosensitive epilepsy.</p>
    <div><button type="button" onclick={()=>asking=null}>Cancel</button><button type="button" class="go" onclick={accept}>Show it</button></div>
   </div>
  {/if}
@@ -146,7 +147,7 @@
 <style>
  .visual{position:absolute;inset:0}
  .visual :global(canvas){position:absolute;inset:0;width:100%;height:100%}
- .visual:is([data-style=Cava],[data-style=Waves],[data-style=Chaos])>:global(.relief){display:none}
+ .visual:is([data-style=Cava],[data-style=Waves],[data-style=Neon])>:global(.relief){display:none}
  /* Light shows up against the dark. */
  .visual:is([data-style=Galaxy],[data-style=Tunnel]){background:rgb(13 12 13 / .55)}
  .icon{position:absolute;top:calc(var(--title) + 12px);left:16px;width:44px;height:44px;color:var(--on-art)}
