@@ -22,6 +22,7 @@
  import Updater from './Updater.svelte';
  import {look,tint,imageURL,loadLook,applyLook,glideLook,applyClear} from './look.svelte';
  import {loadCustom,paint} from './custom.svelte';
+ import {loadLyrics} from './songtext.svelte';
  import {coverColor} from './tint';
  import Discord from './Discord.svelte';
  import {discord,loadDiscord,showOnDiscord} from './presence.svelte';
@@ -148,7 +149,7 @@
   const returns=android?onBackButtonPress(backButton):undefined;
   const progress=desktop?listen<Progress>('scan-progress',e=>{scanning=`Scanning, ${e.payload.found} found`;version++}):undefined;
   (async()=>{
-   await init();await prepare();await prepareEdits();await prepareBanners();await loadEqualizer();await loadLook();await loadCustom();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
+   await init();await prepare();await prepareEdits();await prepareBanners();await loadEqualizer();await loadLook();await loadCustom();await loadLyrics();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
    const first=await one<Track>('SELECT * FROM tracks ORDER BY id DESC LIMIT 1');
    await player.init(first);ready=true;stopRecording=record(player);
    await loadLastfm();if(desktop)stopScrobbling=scrobble(player);await loadDiscord();stopDiscord=showOnDiscord(player);if(android)stopMedia=nowPlaying(player);

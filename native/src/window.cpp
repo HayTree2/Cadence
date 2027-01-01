@@ -129,6 +129,7 @@ static std::string answer(const std::string &cmd, const json &args) {
     }
     if (cmd == "even_loudness") return even_loudness(set(args, "on")), "null";
     if (cmd == "spectrum") return dump(spectrum());
+    if (cmd == "cava") return dump(cava(args.at("bars").get<size_t>()));
     if (cmd == "import_list") return dump(import_list(words(args, "link")));
     if (cmd == "net") return dump(net(args));
     if (cmd == "open_url") return open_in_browser(words(args, "url")), "null";
@@ -231,8 +232,8 @@ static void received(const std::string &message) {
         }
     } else if (cmd.starts_with("plugin:sql|")) data.add(std::move(call));
     else if (cmd == "audio" || cmd == "effects" || cmd == "equalizer" || cmd == "even_loudness") sound.add(std::move(call));
-    // The first is asked for many times a second, and answered in microseconds. The second belongs to the window's own thread.
-    else if (cmd == "spectrum" || cmd == "see_through") serve(call);
+    // The first two are asked for many times a second, and answered in microseconds. The last belongs to the window's own thread.
+    else if (cmd == "spectrum" || cmd == "cava" || cmd == "see_through") serve(call);
     else
         std::thread([call = std::move(call), dialog = cmd.starts_with("plugin:dialog|")] {
             // Windows' file dialogs need a thread of their own kind.

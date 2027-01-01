@@ -218,7 +218,7 @@ struct Player {
     std::unique_ptr<ma_device> device;
     bool paused = false, gone = true;
     /// The last moments that were played, for the visualizer.
-    std::array<std::atomic<float>, 4096> recent{};
+    std::array<std::atomic<std::complex<float>>, 65536> recent{};
     std::atomic<size_t> written{0};
     std::atomic<unsigned> rate{48000};
     std::atomic<float> volume{1};
@@ -234,10 +234,16 @@ struct Player {
             if (!self.gone) self.gone = !self.before->add(to, frames, width);
         }
         size_t at = self.written;
-        for (ma_uint32 i = 0; i < frames; i++) self.recent[at++ % self.recent.size()].store((to[i * width] + to[i * width + width - 1]) / 2, std::memory_order_relaxed);
+        for (ma_uint32 i = 0; i < frames; i++) self.recent[at++ % self.recent.size()].store({to[i * width], to[i * width + width - 1]}, std::memory_order_relaxed);
         self.written = at;
         const float volume = self.volume;
         for (size_t i = 0; i < (size_t)frames * width; i++) to[i] *= volume;
+    }
+    std::vector<std::complex<float>> last(size_t frames) const {
+        std::vector<std::complex<float>> out(frames);
+        const size_t end = written;
+        for (size_t i = 0; i < frames; i++) out[i] = recent[(end - frames + i) % recent.size()].load(std::memory_order_relaxed);
+        return out;
     }
     void open() {
         if (device) return;
@@ -369,7 +375,12 @@ void even_loudness(bool on) {
 
 std::array<uint8_t, 64> spectrum() {
     std::array<float, 2048> sound;
-    const size_t end = player.written;
-    for (size_t i = 0; i < sound.size(); i++) sound[i] = player.recent[(end - sound.size() + i) % player.recent.size()].load(std::memory_order_relaxed);
+    const auto both = player.last(sound.size());
+    for (size_t i = 0; i < sound.size(); i++) sound[i] = (both[i].real() + both[i].imag()) / 2;
     return bands_of(sound, player.rate);
+}
+
+std::vector<int> cava(size_t bars) {
+    const double rate = player.rate;
+    return cava_bands(player.last(cava_reach(rate)), std::clamp<size_t>(bars, 1, 256), rate);
 }

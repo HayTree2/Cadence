@@ -5,6 +5,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -208,6 +209,9 @@ static void drag() {
 static void streams() {
     const json s = parse_stream("213.4\nA title\r\nof two lines\nNA\nhttps://example.com/a?expire=5\n");
     CHECK(text(s, "title") == "A title of two lines" && text(s, "artist").empty() && s["duration"] == 213 && text(s, "url") == "https://example.com/a?expire=5");
+    CHECK(!s.contains("picture"));
+    const json both = parse_stream("213\nTitle\nArtist\nhttps://example.com/sound\n213\nTitle\nArtist\nhttps://example.com/picture\n");
+    CHECK(text(both, "title") == "Title" && text(both, "artist") == "Artist" && text(both, "url") == "https://example.com/sound" && text(both, "picture") == "https://example.com/picture");
     CHECK(fails([] { parse_stream("213\nTitle\nArtist"); }));
     CHECK(fails([] { youtube_cached_file("..\\..\\secret"); }));
 }
@@ -323,6 +327,31 @@ static void levels() {
         const double at = 64 * std::log(hertz / 35) / std::log(16000 / 35.), top = (double)(std::max_element(bands.begin(), bands.end()) - bands.begin());
         CHECK(std::abs(top + .5 - at) < 2.5);
     }
+
+    // cava's bars: each speaker in its own half, in the bar its pitch belongs to, at every sample rate and width.
+    for (double rate : {44100., 48000., 192000.}) for (size_t bars : {14, 32, 40, 80}) {
+        std::vector<std::complex<float>> both(cava_reach(rate));
+        for (int level : cava_bands(both, bars, rate)) CHECK(level == 0);
+        for (double hertz : {70., 440., 3000., 9000.}) for (bool right : {false, true}) {
+            for (size_t i = 0; i < both.size(); i++) {
+                const float wave = .5f * (float)std::sin(2 * std::numbers::pi * hertz * (double)i / rate);
+                both[i] = right ? std::complex<float>(0, wave) : wave;
+            }
+            const auto levels = cava_bands(both, bars, rate);
+            CHECK(levels.size() == bars * 2);
+            const size_t top = std::max_element(levels.begin(), levels.end()) - levels.begin();
+            CHECK(top / bars == (size_t)right);
+            CHECK(levels[top] > 20 * levels[(top + bars) % (bars * 2)]);
+            const double at = bars * std::log(hertz / 50) / std::log(10000 / 50.);
+            if (hertz > 400) CHECK(std::abs((double)(top % bars) + .5 - at) < bars * .05 + 1);
+            else CHECK(top % bars < bars * .25);
+        }
+    }
+    std::vector<std::complex<float>> noise(8192);
+    for (size_t i = 0; i < noise.size(); i++) noise[i] = {(float)(i * 7919 % 1000) / 1000 - .5f, 0};
+    const auto before = std::chrono::steady_clock::now();
+    for (int i = 0; i < 200; i++) CHECK(cava_bands(noise, 40, 48000).size() == 80);
+    printf("cava's bars: %.0f microseconds\n", std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - before).count() / 200);
 }
 
 static void lists() {

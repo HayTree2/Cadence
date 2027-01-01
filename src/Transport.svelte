@@ -4,13 +4,12 @@
  import type {Playback} from './playback.svelte';
  import {look,imageURL} from './look.svelte';
  import Lyrics from './Lyrics.svelte';
- import {lyrics,loadLyrics} from './songtext.svelte';
+ import {lookup,lyrics,openLyrics} from './songtext.svelte';
  import {android,desktop,engine} from './library';
  import Visualizer from './Visualizer.svelte';
  import Slider from './Slider.svelte';
  import Scene from './Scene.svelte';
  import {banner} from './media.svelte';
- import {altered} from './sound.svelte';
  import {invoke} from '@tauri-apps/api/core';
  import {calm,grow,hold,pop} from './motion';
  import {buzz,phone,swipe} from './gestures';
@@ -18,22 +17,16 @@
  let track=$derived(p.current);
  let video=$derived(track?.source==='youtube');
  let focus=$state(false);
- // The song screen is what lyrics are shown on; leaving it closes them.
+ // Lyrics and visuals lie over whatever was open, and closing the lyrics goes back to it.
  let visual=$state(false);
- let staged=$derived(!!track&&(visual||(video?p.expanded:focus)));
- let reading=$derived(lyrics.open&&staged&&!visual);
- // Set when the lyrics button was what opened the song screen, so closing them goes straight back.
- let direct=false;
- function closeLyrics(){lyrics.open=false;if(direct){direct=false;focus=false;p.expanded=false}}
- $effect(()=>{if(!focus&&!p.expanded){direct=false;lyrics.open=false}});
- function toggleLyrics(){
-  if(reading){closeLyrics();return}
-  direct=!staged||visual;visual=false;lyrics.open=true;if(video)p.expanded=true;else focus=true;
- }
- // The visuals follow Cadence's own sound, so YouTube's player gives way to them.
- function toggleVisual(){visual=!visual;if(visual){lyrics.open=direct=focus=false;p.expanded=false}}
- function flip(){if(visual)visual=false;else if(video)p.expanded=!p.expanded;else focus=!focus}
- $effect(()=>{if(desktop)void loadLyrics().catch(()=>{})});
+ let reading=$derived(!!track&&lyrics.open&&!visual);
+ let staged=$derived(!!track&&(visual||reading||(video?p.expanded:focus)));
+ function leave(){visual=focus=lyrics.open=false;p.expanded=false}
+ function toggleLyrics(){if(reading)lyrics.open=false;else{visual=false;openLyrics()}}
+ function toggleVisual(){const on=!visual;leave();visual=on}
+ function flip(){if(staged)leave();else openSong()}
+ // Someone who reads lyrics finds them there already.
+ $effect(()=>{if(lyrics.used&&track&&p.playing&&p.duration)void lookup($state.snapshot(track) as Track,p.duration).catch(()=>{})});
  // Behind the song screen: the wallpaper if there is one, otherwise the song's own picture.
  let wall=$derived(imageURL(look.image)||(track&&art(track))||'');
  let movie=$derived(banner(track)||look.video);
@@ -66,23 +59,23 @@
   takes:(axis,way)=>axis==='y'&&way>0,
   move:(_,by)=>root.setProperty('--pull',`${Math.max(0,by)}px`),
   end(_,by,speed){
-   if(by>140||speed>.6){buzz();focus=false;p.expanded=false;setTimeout(()=>root.removeProperty('--pull'),260);return}
+   if(by>140||speed>.6){buzz();leave();setTimeout(()=>root.removeProperty('--pull'),260);return}
    root.removeProperty('--pull');
    if(!calm())for(const e of document.querySelectorAll('.focusview,footer.stage'))e.animate([{transform:`translateY(${Math.max(0,by)}px)`},{transform:'none'}],{duration:360,easing:ease});
   },
  });
 </script>
 <!-- A click in the video would leave the keyboard with YouTube, so hand it back to the app. -->
-<svelte:window onkeydown={e=>{if(e.key==='Escape'){visual=focus=false;p.expanded=false}}} onblur={()=>setTimeout(()=>{if(document.activeElement instanceof HTMLIFrameElement)document.activeElement.blur()},100)}/>
+<svelte:window onkeydown={e=>{if(e.key==='Escape')leave()}} onblur={()=>setTimeout(()=>{if(document.activeElement instanceof HTMLIFrameElement)document.activeElement.blur()},100)}/>
 <!-- The video shows only on the song's own screen. Elsewhere the player is hidden, not destroyed, so audio continues. -->
 <div class={['dock',{open:video&&p.expanded,own:p.own}]} {@attach pull}>
  {#if video}<Scene movie={p.expanded?movie:''} {wall}/>{/if}
  <div class="dockhead">
-  {#if p.embed&&!altered()}<button class={['icon',{enabled:p.own}]} aria-pressed={p.own} onclick={()=>p.setOwn(!p.own)} title={p.own?"Hide YouTube's controls":"YouTube's own controls (to skip an ad)"}><Youtube size={20}/></button>{/if}
+  {#if p.official}<button class={['icon',{enabled:p.own}]} aria-pressed={p.own} onclick={()=>p.setOwn(!p.own)} title={p.own?"Hide YouTube's controls":"YouTube's own controls (to skip an ad)"}><Youtube size={20}/></button>{/if}
   <button class="icon" onclick={()=>p.expanded=false} title="Hide video"><ChevronDown size={20}/></button>
  </div>
  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Space does the same) -->
- <div class="videohost" bind:this={p.videoHost} onclick={toggle}></div>
+ <div class="videohost" style:background-image={track&&art(track)?`url("${largeArt(track)}")`:''} bind:this={p.videoHost} onclick={toggle}></div>
 </div>
 {#if focus&&!video&&track}
  <div {@attach pull} class={['focusview',{walled:wall||movie}]} in:pop={{ms:320}} out:pop={{ms:240}}>
@@ -92,10 +85,16 @@
   {#key track.id}<h2>{track.title}</h2><p>{track.artist}</p><p>{track.album}</p>{/key}
  </div>
 {/if}
-{#if visual&&track}<Visualizer {track} {wall} playing={p.playing} close={()=>visual=false}/>{/if}
-{#if reading&&track}
- <Lyrics player={p} {track} {wall} {movie}/>
- <button class="icon closelyrics" in:pop out:pop={{ms:160}} title="Hide lyrics" onclick={closeLyrics}><ChevronDown size={24}/></button>
+<!-- One screen for both, so that changing between them changes only what is on it, at once. -->
+{#if track&&(visual||reading)}
+ <div class="screen" in:pop={{ms:160}} out:pop={{ms:140}}>
+  <Scene movie={visual?'':movie} {wall}/>
+  {#if visual}<Visualizer {track} playing={p.playing} close={()=>visual=false}/>
+  {:else}
+   <Lyrics player={p} {track}/>
+   <button class="icon closelyrics" title="Hide lyrics" onclick={()=>lyrics.open=false}><ChevronDown size={24}/></button>
+  {/if}
+ </div>
 {/if}
 <footer bind:this={bar} {@attach flick} class={{stage:staged}}>
  <div class="now">
@@ -124,7 +123,7 @@
   {#if desktop}<button class={['icon',{enabled:reading}]} aria-pressed={reading} title="Lyrics" disabled={!track} onclick={toggleLyrics}><MicVocal size={18}/></button>{/if}
   {#if engine}<button class={['icon',{enabled:visual}]} aria-pressed={visual} title="Visualizer" disabled={!track} onclick={toggleVisual}><AudioWaveform size={18}/></button>{/if}
   <button class="icon" title="Sound and effects" onclick={showEqualizer}><SlidersHorizontal size={18}/></button>
-  <button class={['icon',{enabled:queue}]} title="Queue" onclick={()=>{visual=focus=false;showQueue()}}><ListMusic size={18}/></button>
+  <button class={['icon',{enabled:queue}]} title="Queue" onclick={()=>{leave();showQueue()}}><ListMusic size={18}/></button>
   <button class="icon volume" title={p.volume?'Mute':'Unmute'} onclick={()=>p.mute()}>{#if p.volume}<Volume2 size={18}/>{:else}<VolumeX size={18}/>{/if}</button>
   <Slider label="Volume" max={1} step={.01} value={p.volume} move={v=>p.setVolume(v)}/>
   <button class="icon expand" title="Toggle now playing" disabled={!track} onclick={flip}>{#if staged}<Minimize2 size={18}/>{:else}<Maximize2 size={18}/>{/if}</button>

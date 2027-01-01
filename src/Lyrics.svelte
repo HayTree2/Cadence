@@ -1,12 +1,11 @@
 <script lang="ts">
  import {Music2} from '@lucide/svelte';
  import {art,broken,largeArt,type Track} from './library';
- import Scene from './Scene.svelte';
  import {tempo} from './sound.svelte';
  import {lyrics,lookup,parse,setOnline,spread,type Line} from './songtext.svelte';
  import type {Playback} from './playback.svelte';
  import {hold,pop} from './motion';
- let {player:p,track,wall,movie}:{player:Playback,track:Track,wall:string,movie:string}=$props();
+ let {player:p,track}:{player:Playback,track:Track}=$props();
  let lines=$state.raw<Line[]>([]),guessed=$state(false),timed=$state(false),online=$state(false),note=$state('');
  let box=$state<HTMLDivElement>();
  let id=$derived(`${track.source}:${track.locator}`),long=$derived(p.duration>0);
@@ -38,13 +37,14 @@
   };
   step();return ()=>cancelAnimationFrame(frame);
  });
+ // New lyrics start at their place; from then on they glide along.
+ let placed:Line[]|undefined;
  $effect(()=>{
   const line=box?.querySelector<HTMLElement>(`[data-n="${Math.max(now,0)}"]`);
-  if(box&&line&&timed)box.scrollTo({top:line.offsetTop-box.clientHeight/2+line.clientHeight/2,behavior:'smooth'});
+  if(box&&line&&timed){box.scrollTo({top:line.offsetTop-box.clientHeight/2+line.clientHeight/2,behavior:placed===lines?'smooth':'instant'});placed=lines}
  });
 </script>
-<div class="lyrics" in:pop={{ms:320}} out:pop={{ms:200}}>
- <Scene {movie} {wall}/>
+<div class="lyrics">
  <div class="side">
   <span class="sleeve">{#key art(track)}{#if art(track)}<img in:pop={{scale:.96,ms:420}} out:hold={{ms:420}} src={largeArt(track)} alt="Album cover" onerror={e=>{const i=e.currentTarget as HTMLImageElement,small=art(track);if(i.src!==small)i.src=small;else broken.add(track.art)}}/>{:else}<Music2 size={96}/>{/if}{/key}</span>
   <h2>{track.title}</h2><p>{track.artist}</p>
@@ -62,16 +62,14 @@
  </div>
 </div>
 <style>
- .lyrics{position:fixed;inset:0;z-index:8;overflow:hidden;display:flex;justify-content:center;align-items:center;gap:clamp(32px,6vw,96px);padding:calc(var(--title) + 24px) clamp(24px,5vw,80px) 208px}
+ .lyrics{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;gap:clamp(32px,6vw,96px);padding:calc(var(--title) + 24px) clamp(24px,5vw,80px) 208px}
  .side{flex:none;width:min(32vw,46dvh,400px)}
  .side img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r-xl)}
  .sleeve{margin-bottom:20px}
- .side{--from:-40px 0;animation:enter .5s var(--ease)}
  .side h2{overflow-wrap:anywhere}
  .side p{margin-top:4px;color:var(--art-soft);font-size:15px}
  .words{flex:1;max-width:640px;min-height:0;height:100%;display:flex;flex-direction:column;gap:12px}
  .scroll{position:relative;flex:1;overflow-y:auto;display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:32px 0;scrollbar-width:none;mask-image:linear-gradient(transparent,#000 48px,#000 calc(100% - 48px),transparent)}
- .scroll>*{--from:0 16px;animation:enter .45s var(--ease) backwards}
  .scroll>:first-child{margin-top:auto}
  .scroll>:last-child{margin-bottom:auto}
  button,.scroll p{flex:none;padding:2px 0;font-size:clamp(22px,2.3vw,30px);font-weight:600;line-height:1.35;overflow-wrap:anywhere}

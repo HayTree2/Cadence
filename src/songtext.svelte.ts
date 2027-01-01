@@ -1,12 +1,14 @@
-// Lyrics shown on the song screen. Nothing is looked up until the lyrics button is pressed.
+// Lyrics shown over the song screen. Nothing is looked up until the lyrics button is pressed for the first time.
 import {invoke} from '@tauri-apps/api/core';
 import {setting,getSetting,type Track} from './library';
 import {names} from './scrobbler.svelte';
 
 export type Word={at:number,text:string};
 export type Line={at:number,text:string,words?:Word[]};
-export const lyrics=$state<{open:boolean,online:boolean}>({open:false,online:true});
-export async function loadLyrics(){lyrics.online=await getSetting('lyrics-online')!=='off'}
+/** `used` is set once lyrics have been opened. From then on they are looked up as each song starts. */
+export const lyrics=$state({open:false,online:true,used:false});
+export async function loadLyrics(){lyrics.online=await getSetting('lyrics-online')!=='off';lyrics.used=await getSetting('lyrics-used')==='yes'}
+export function openLyrics(){lyrics.open=true;if(!lyrics.used){lyrics.used=true;void setting('lyrics-used','yes')}}
 export async function setOnline(on:boolean){lyrics.online=on;await setting('lyrics-online',on?'on':'off')}
 
 // "[01:02.50]words" lines become timed ones; anything else is shown as it is.
@@ -37,12 +39,16 @@ export function spread(lines:Line[]):{lines:Line[],guessed:boolean}{
  return {lines:out,guessed};
 }
 
-const found=new Map<string,{text:string,online:boolean}>();
-export async function lookup(track:Track,length:number){
- const key=`${track.source}:${track.locator}`,kept=found.get(key);
- if(kept&&(lyrics.online||!kept.online))return kept;
+type Found={text:string,online:boolean}|null;
+const found=new Map<string,Promise<Found>>();
+/** The lyrics of a song, asked for once in a run of the app, also when it has none. */
+export function lookup(track:Track,length:number){
+ const key=`${track.source}:${track.locator}:${lyrics.online}:${length>0}`;
+ let job=found.get(key);
+ if(!job){found.set(key,job=search(track,length));job.catch(()=>found.delete(key))}
+ return job;
+}
+async function search(track:Track,length:number){
  const song=await names(track);
- const result=await invoke<{text:string,online:boolean}|null>('lyrics',{path:track.source==='local'?track.locator:null,artist:song?.artist??'',track:song?.track??track.title,album:song?.album??'',duration:length||0,online:lyrics.online});
- if(result)found.set(key,result);
- return result;
+ return invoke<Found>('lyrics',{path:track.source==='local'?track.locator:null,artist:song?.artist??'',track:song?.track??track.title,album:song?.album??'',duration:length||0,online:lyrics.online});
 }
