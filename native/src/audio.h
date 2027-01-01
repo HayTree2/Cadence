@@ -8,13 +8,14 @@
 struct Source {
     unsigned channels = 2, rate = 44100;
     virtual ~Source() = default;
-    /// Fills `out` with up to `frames` frames. Fewer means the song has ended.
+    /// A short read means EOF unless the realtime decoder is still buffering.
     virtual size_t read(float *out, size_t frames) = 0;
+    virtual bool buffering() const { return false; }
     virtual void seek(double seconds) = 0;
     /// In seconds, or 0 when it is not known.
     virtual double length() { return 0; }
 };
-std::unique_ptr<Source> open_song(const fs::path &file);
+std::unique_ptr<Source> open_song(const fs::path &file, bool realtime = false);
 
 void set_effects(float speed, float tape, float pitch, float reverb, float bass);
 void set_equalizer(const float (&gains)[5]);
@@ -22,9 +23,12 @@ void set_equalizer(const float (&gains)[5]);
 /// Speed, pitch and reverb. `clock` is the place in the song that is heard now.
 std::unique_ptr<Source> with_effects(std::unique_ptr<Source> song, std::shared_ptr<std::atomic<double>> clock);
 std::unique_ptr<Source> with_equalizer(std::unique_ptr<Source> song);
+/// Live Opus encoding for cached streams. Tests can count encoded packet bytes.
+std::unique_ptr<Source> with_bitrate(std::unique_ptr<Source> song, size_t *bytes = nullptr);
+void audio_quality(int kbps);
 
 /// `fade` is for "load": the song before goes on under the new one for that many seconds.
-json play(const std::string &action, const fs::path &file, double value, double fade = 0);
+json play(const std::string &action, const fs::path &file, double value, double fade = 0, bool cached = false);
 /// Plays every song equally loud from now on, or as it was made.
 void even_loudness(bool on);
 float level_gain(Source &song);

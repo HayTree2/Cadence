@@ -10,6 +10,8 @@ footer{grid-column:1/-1;z-index:9;display:grid;grid-template-columns:minmax(0,1f
 .transport{display:grid;gap:4px;min-width:0}
 .controls{justify-content:center;gap:8px}
 .controls .skip{color:var(--text)}
+.controls .jump{width:auto;min-width:38px;padding:0 6px;color:var(--text);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+@media(max-width:1180px){.controls.book .mode{display:none}.controls.book{gap:4px}}
 
 /* The signature: round when paused, scalloped while music plays. */
 .play{position:relative;isolation:isolate;width:44px;height:44px;margin:0 4px;border-radius:22px;color:var(--on-accent)}
@@ -70,3 +72,7 @@ footer.stage .transport{grid-area:1/1/2/3}
  footer:not(.stage){grid-template-columns:minmax(0,1fr) minmax(280px,40%) auto;gap:8px;padding:0 12px}
  .utilities input{width:64px;margin-right:4px}
 }
+/* Beside the app's own window buttons, the down arrow shares their line, above the strip that drags the window. */
+:root:has(.titlebar) :is(.focusview>.icon,.closelyrics){top:0;height:var(--title)}
+/* The strip starts to the right of the arrow, so it does not take its clicks. */
+:root:has(.focusview,.lyrics) .titlebar span{margin-left:76px}

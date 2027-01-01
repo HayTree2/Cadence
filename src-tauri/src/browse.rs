@@ -22,7 +22,10 @@ fn encode(text: &str) -> String {
 }
 
 fn valid(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 fn list(dir: &Path, target: &str, limit: u32) -> Result<Value, String> {
@@ -71,7 +74,10 @@ fn card(entry: &Value, image: String) -> Option<Card> {
 fn albums(dir: &Path, query: &str) -> Result<Vec<Card>, String> {
     let found = list(
         dir,
-        &format!("https://music.youtube.com/search?q={}#albums", encode(query)),
+        &format!(
+            "https://music.youtube.com/search?q={}#albums",
+            encode(query)
+        ),
         8,
     )?;
     let ids: Vec<&str> = entries(&found)
@@ -121,24 +127,38 @@ fn search(dir: &Path, kind: &str, query: &str) -> Result<Vec<Card>, String> {
             .iter()
             .filter_map(|e| {
                 let thumbs = e["thumbnails"].as_array();
-                card(e, thumbs.and_then(|t| t.last()).map(|t| text(&t["url"])).unwrap_or_default())
+                card(
+                    e,
+                    thumbs
+                        .and_then(|t| t.last())
+                        .map(|t| text(&t["url"]))
+                        .unwrap_or_default(),
+                )
             })
             .collect()),
         "artists" => {
             let found: Vec<Card> = entries(&list(dir, &results("EgIQAg%253D%253D"), 12)?)
                 .iter()
                 .filter_map(|e| {
-                    let url = e["thumbnails"].as_array().and_then(|t| t.last()).map(|t| text(&t["url"]));
+                    let url = e["thumbnails"]
+                        .as_array()
+                        .and_then(|t| t.last())
+                        .map(|t| text(&t["url"]));
                     let url = url.unwrap_or_default();
-                    let url = if url.starts_with("//") { format!("https:{url}") } else { url };
+                    let url = if url.starts_with("//") {
+                        format!("https:{url}")
+                    } else {
+                        url
+                    };
                     let mut c = card(e, url)?;
                     c.subtitle.clear();
                     Some(c)
                 })
                 .collect();
             // The auto-made "- Topic" channels have no songs or releases tab of their own.
-            let (topic, real): (Vec<Card>, Vec<Card>) =
-                found.into_iter().partition(|c| c.title.ends_with(" - Topic"));
+            let (topic, real): (Vec<Card>, Vec<Card>) = found
+                .into_iter()
+                .partition(|c| c.title.ends_with(" - Topic"));
             Ok(if real.is_empty() { topic } else { real })
         }
         "releases" if valid(query) => {
@@ -154,7 +174,11 @@ fn search(dir: &Path, kind: &str, query: &str) -> Result<Vec<Card>, String> {
         }
         // One release's picture, fetched after the list is on screen.
         "cover" if valid(query) => {
-            let data = list(dir, &format!("https://www.youtube.com/playlist?list={query}"), 1)?;
+            let data = list(
+                dir,
+                &format!("https://www.youtube.com/playlist?list={query}"),
+                1,
+            )?;
             Ok(vec![Card {
                 id: query.into(),
                 title: String::new(),
@@ -182,7 +206,11 @@ fn search(dir: &Path, kind: &str, query: &str) -> Result<Vec<Card>, String> {
 }
 
 #[tauri::command]
-pub async fn youtube_browse(app: AppHandle, kind: String, query: String) -> Result<Vec<Card>, String> {
+pub async fn youtube_browse(
+    app: AppHandle,
+    kind: String,
+    query: String,
+) -> Result<Vec<Card>, String> {
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || search(&dir, &kind, &query))
         .await

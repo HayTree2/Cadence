@@ -1,11 +1,14 @@
 <script lang="ts">
  import {onMount,tick,untrack} from 'svelte';
- import {ArrowUpDown,Clapperboard,Gift,House,LibraryBig,Youtube,Radio,Heart,Plus,Settings,Search,FolderPlus,ChevronLeft,ChevronRight,ChevronDown,Play,Pause,Shuffle,Music2,ArrowDownWideNarrow,ListMusic,ListPlus,ListStart,Trash2,X,Ellipsis,RefreshCcw,Pencil,Palette,Pin,PinOff,CircleCheck,Link,ListEnd,ArrowLeft,ImagePlus,ImageOff,Upload,ListChecks,SlidersHorizontal} from '@lucide/svelte';
+ import {ArrowUpDown,Clapperboard,Gift,House,LibraryBig,Radio,Heart,Plus,Settings,Search,FolderPlus,ChevronLeft,ChevronRight,ChevronDown,Play,Pause,Shuffle,Music2,ArrowDownWideNarrow,ListMusic,ListPlus,ListStart,Trash2,X,Ellipsis,RefreshCcw,Pencil,Palette,Pin,PinOff,CircleCheck,Link,ListEnd,ArrowLeft,ImagePlus,ImageOff,Upload,Download,ListChecks,SlidersHorizontal} from '@lucide/svelte';
  import {invoke} from '@tauri-apps/api/core';
  import {listen} from '@tauri-apps/api/event';
  import {open} from '@tauri-apps/plugin-dialog';
- import {db,desktop,android,engine,query,one,init,getSetting,setting,ids,addTo,create,put,preview,drafted,removeSamples,albumOrder,art,type Track,type Filter,type Playlist} from './library';
+ import {db,desktop,android,engine,query,one,init,getSetting,setting,ids,addTo,create,put,preview,drafted,forgetUnkept,removeSamples,albumOrder,art,type Track,type Filter,type Playlist} from './library';
  import {lookup,parseLink} from './youtube';
+ import {remember,recall} from './resume';
+ import Tidy from './Tidy.svelte';
+ import {downloads,loadDownloads,isDownloaded,downloadTrack,removeDownload,downloadList} from './downloads.svelte';
  import {Playback} from './playback.svelte';
  import Tracks from './Tracks.svelte';
  import Transport from './Transport.svelte';
@@ -20,11 +23,12 @@
  import {flip} from 'svelte/animate';
  import {calm,enter,pop,slideFrom} from './motion';
  import Updater from './Updater.svelte';
- import {look,tint,imageURL,loadLook,applyLook} from './look.svelte';
+ import {look,tint,imageURL,loadLook,applyLook,glideLook,applyClear} from './look.svelte';
+ import {loadCustom,paint} from './custom.svelte';
  import {coverColor} from './tint';
  import Discord from './Discord.svelte';
  import {discord,loadDiscord,showOnDiscord} from './presence.svelte';
- import {importList,outside} from './importer';
+ import {findSongs,importList,locate,outside,saveList} from './importer';
  import Cropper from './Cropper.svelte';
  import Wrapped from './Wrapped.svelte';
  import EditDetails from './EditDetails.svelte';
@@ -38,12 +42,15 @@
  import {nowPlaying} from './nowplaying.svelte';
  import {loadEqualizer,tempo,altered} from './sound.svelte';
  import {browse,collection,uploads,type Card,type Kind} from './browse';
+ import {appleSongs,appleCards,appleAlbumSongs,appleArtistSongs} from './apple';
  let equalizing=$state(false);let news=$state(false);let onboard=$state(false);
  function dismissStreaming(){onboard=false;void setting('streaming-onboarded','1').catch(error)}
  function openFromStreaming(id:string){dismissStreaming();go(id)}
- // What YouTube Search is showing: cards, and the artist, album or playlist opened from them.
+ // Keep the source of the visible cards even if the next search uses a different service.
  type View={title:string,kind:'artist'|'album'|'playlist',image:string};
- type Shown={cards:Card[],cardKind:Kind,found:number[],view?:View};
+ type Shown={cards:Card[],cardKind:Kind,found:number[],view?:View,apple?:boolean};
+ let ytSource=$state<'youtube'|'apple'>('youtube');
+ const service=$derived(ytSource==='apple'?'Apple Music':'YouTube');
  let ytKind=$state<Kind>('songs'),result=$state.raw<Shown>({cards:[],cardKind:'songs',found:[]}),trail=$state.raw<Shown[]>([]),visit=0;
  function show(next:Shown){visit++;result=next;found=next.found;version++;if(pane)pane.scrollTop=0}
  function backResult(){const last=trail[trail.length-1];if(!last)return;trail=trail.slice(0,-1);show(last)}
@@ -60,7 +67,13 @@
   if(busy)return;busy=true;
   try{
    const before={...result,found};
-   if(result.cardKind==='artists'){
+   if(result.apple){
+    const artist=result.cardKind==='artists';
+    const songs=artist?await appleArtistSongs(card.id,card.title):await appleAlbumSongs(card.id);
+    if(!songs.length){notify('No songs found on Apple Music.');return}
+    const ids=await preview(songs);
+    trail=[...trail,before];show({cards:[],cardKind:'songs',found:ids,apple:true,view:{title:card.title,kind:artist?'artist':'album',image:card.image}});
+   }else if(result.cardKind==='artists'){
     const [songs,albums]=await Promise.all([uploads(card.id,card.title),browse('releases',card.id)]);
     trail=[...trail,before];show({cards:albums,cardKind:'albums',found:await preview(songs),view:{title:card.title,kind:'artist',image:card.image}});void covers();
    }else{
@@ -89,10 +102,10 @@
  }
  import {prepare,record,available} from './stats';
  import Week from './Week.svelte';
- let wrapped=$state(false),stopRecording:ReturnType<typeof record>|undefined,stopScrobbling:(()=>void)|undefined,stopDiscord:(()=>void)|undefined;
+ let wrapped=$state(false),stopRecording:ReturnType<typeof record>|undefined,stopScrobbling:(()=>void)|undefined,stopRemembering:(()=>void)|undefined,stopDiscord:(()=>void)|undefined;
  let stopMedia:(()=>void)|undefined;
  const showWrapped=available();
- const navigation=[{id:'home',label:'Home',tab:'Home',icon:House},{id:'local',label:'Local Library',tab:'Library',icon:LibraryBig},{id:'youtube',label:'YouTube Search',tab:'YouTube',icon:Youtube},{id:'streaming',label:'Streaming',tab:'Streaming',icon:Radio},{id:'liked',label:'Liked Songs',tab:'Liked',icon:Heart}];
+ const navigation=[{id:'home',label:'Home',tab:'Home',icon:House},{id:'local',label:'Local Library',tab:'Library',icon:LibraryBig},{id:'youtube',label:'Search',tab:'Search',icon:Search},{id:'streaming',label:'Streaming',tab:'Streaming',icon:Radio},{id:'liked',label:'Liked Songs',tab:'Liked',icon:Heart}];
  type List=Playlist & {size:number;seconds:number};
  type Progress={found:number;unchanged:number;skipped:number};
  let lists=$state.raw<List[]>([]),folders=$state.raw<string[]>([]),ready=$state(false),version=$state(0),count=$state(0),total=$state(0);
@@ -106,7 +119,7 @@
  let cropping=$state.raw<File>();
  let selecting=$state(false),chosen=$state.raw(new Set<number>());
  const player=new Playback(notify,()=>version++);
- $effect(applyLook);
+ $effect(applyLook);$effect(glideLook);$effect(applyClear);$effect(paint);
  // The accent follows the cover, when asked to. A song without one gets the chosen colour back.
  $effect(()=>{
   const cover=look.follow&&player.current?art(player.current):'';let stale=false;
@@ -122,7 +135,7 @@
  const headed=$derived(!!list||['home','liked','queue','local'].includes(page));
  let barhead=$state.raw<HTMLElement>(),docked=$state(false),collage=$state.raw<string[]>([]);
  $effect(()=>{scroll;height;page;list;docked=headed&&!!barhead&&barhead.getBoundingClientRect().top<=pane.getBoundingClientRect().top+1});
- // A first YouTube search shows placeholders where its results will land.
+ // A first search shows placeholders where its results will land.
  const searching=$derived(page==='youtube'&&busy&&!found.length&&!result.cards.length&&!result.view);
  // With no picture of its own, a playlist shows the covers of its first four albums.
  $effect(()=>{
@@ -135,7 +148,7 @@
  const sorted=$derived([...lists].sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id))));
  // Up to three featured playlists, filled from the left.
  const shown=$derived(Array.from({length:Math.min(3,sorted.length)},(_,i)=>sorted[(slide+i)%sorted.length]));
- const heading=$derived(list?.name||({home:'All Tracks',liked:'Liked Songs',queue:'Play Queue',local:'Local Library',youtube:'YouTube Search',streaming:'Streaming'}[page]??'All Tracks'));
+ const heading=$derived(list?.name||({home:'All Tracks',liked:'Liked Songs',queue:'Play Queue',local:'Local Library',youtube:'Search',streaming:'Streaming'}[page]??'All Tracks'));
  const filter:Filter=$derived({page,text,source,sort,found});
  function notify(msg:string){toast=msg;clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast='',4800)}
  function error(e:unknown){notify(e instanceof Error?e.message:String(e))}
@@ -147,9 +160,10 @@
   const returns=android?onBackButtonPress(backButton):undefined;
   const progress=desktop?listen<Progress>('scan-progress',e=>{scanning=`Scanning, ${e.payload.found} found`;version++}):undefined;
   (async()=>{
-   await init();await prepare();await prepareEdits();await prepareBanners();await loadEqualizer();await loadLook();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
+   await init();await prepare();await prepareEdits();await prepareBanners();await loadEqualizer();await loadLook();await loadCustom();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
    const first=await one<Track>('SELECT * FROM tracks ORDER BY id DESC LIMIT 1');
-   await player.init(first);ready=true;stopRecording=record(player);
+   await loadDownloads().catch(error);
+   await player.init(first);await recall(player).catch(()=>{});stopRemembering=remember(player);ready=true;stopRecording=record(player);
    await loadLastfm();if(desktop)stopScrobbling=scrobble(player);await loadDiscord();stopDiscord=showOnDiscord(player);if(android)stopMedia=nowPlaying(player);
    // Shown until it is closed once; a later list of features takes a new value here.
    news=await getSetting('whatsnew')!=='1.2';
@@ -161,7 +175,7 @@
     if(stale.length){scanning='Reading track numbers…';try{await invoke('scan',{folders:stale.map(t=>t.locator)});await refresh()}finally{scanning=''}}
    }
   })().catch(error);
-  return ()=>{void progress?.then(off=>off());void returns?.then(off=>off.unregister());stopRecording?.stop();stopScrobbling?.();stopDiscord?.();stopMedia?.();player.reset()};
+  return ()=>{void progress?.then(off=>off());void returns?.then(off=>off.unregister());stopRecording?.stop();stopRemembering?.();stopScrobbling?.();stopDiscord?.();stopMedia?.();player.reset()};
  });
  // Warm the first YouTube tracks of a list the user is browsing (a saved playlist, Liked
  // Songs, All Tracks) so pressing Play starts from the session's audio cache. Debounced
@@ -270,7 +284,7 @@
  async function pin(id:number){
   pinned=pinned.includes(id)?pinned.filter(x=>x!==id):[...pinned,id];await setting('pinned',JSON.stringify(pinned));
  }
- async function copyLink(t:Track){await navigator.clipboard.writeText('https://www.youtube.com/watch?v='+t.locator);notify('Link copied')}
+ async function copyLink(t:Track){if(!await locate(t)){notify('This song was not found on YouTube.');return}await navigator.clipboard.writeText('https://www.youtube.com/watch?v='+t.locator);notify('Link copied')}
  function chooseIcon(id:number){iconFor=id;picker.value='';picker.click()}
  async function setIcon(id:number,cover:string){await db.execute('UPDATE playlists SET cover=? WHERE id=?',[cover,id]);await refresh()}
  function upload(){cropping=picker.files?.[0]}
@@ -291,9 +305,15 @@
   await db.execute('DELETE FROM tracks WHERE id IN (SELECT value FROM json_each(?))',[gone]);
   const n=chosen.size;select(false);await refresh();notify(`${n} removed from your library`);
  }
+ // Online songs taken out of a playlist leave the library too, unless something else keeps them.
+ async function forget(ids:number[]){
+  const gone=await forgetUnkept(ids,player.current?[player.current.id]:[],downloads.items);
+  if(gone.length)player.drop(new Set(gone));
+ }
  async function takeOut(){
-  await db.execute('DELETE FROM entries WHERE playlist=? AND track IN (SELECT value FROM json_each(?))',[Number(page),JSON.stringify([...chosen])]);
-  select(false);await refresh();
+  const out=[...chosen];
+  await db.execute('DELETE FROM entries WHERE playlist=? AND track IN (SELECT value FROM json_each(?))',[Number(page),JSON.stringify(out)]);
+  await forget(out);select(false);await refresh();
  }
  async function addFiles(id:number){
   try{
@@ -345,6 +365,11 @@
     if(banner(t))out.push({label:'Remove banner',icon:ImageOff,run:()=>void setBanner(t,'').catch(error)});
    }
    if(t.source==='youtube')out.push({label:'Copy YouTube link',icon:Link,line:true,run:()=>void copyLink(t).catch(error)});
+   if(desktop&&t.source==='youtube'){
+    const offline=isDownloaded(t);
+    out.push({label:offline?'Remove download':'Download',icon:offline?Trash2:Download,off:downloads.busy.has('youtube:'+t.locator),
+     run:()=>void (offline?removeDownload(t,notify):keep(t).then(saved=>downloadTrack(saved,notify))).catch(error)});
+   }
    return out;
   }
   if(menu==='list'&&subject){
@@ -353,6 +378,7 @@
     {label:'Create playlist',icon:Plus,run:()=>void modal('Create playlist')},
     {label:'Rename playlist',icon:Pencil,run:()=>void modal('Rename playlist')},
     {label:'Re-arrange',icon:ArrowUpDown,off:l.size<2,run:()=>{menu='';startArrange(l.id)}},
+    ...(desktop?[{label:'Download playlist',icon:Download,off:!l.size,run:()=>void playlistIds(l.id).then(ids=>downloadList(ids,l.name,notify)).catch(error)}]:[]),
     {label:'Delete playlist',icon:Trash2,run:()=>void modal('Delete playlist')},
     {label:'Change icon',icon:ImagePlus,line:true,run:()=>chooseIcon(l.id)},
     ...(l.cover?[{label:'Remove icon',icon:ImageOff,run:()=>void setIcon(l.id,'').catch(error)}]:[]),
@@ -375,7 +401,7 @@
   if(mode==='Settings'){apiKey=draft.trim();await setting('youtube-key',apiKey)}
   else if(mode==='Remove samples'){player.reset();await removeSamples();samples=false;await refresh();go('home')}
   else if(mode==='Delete songs')await deleteChosen();
-  else if(mode==='Delete playlist'&&subject){const open=page===String(subject.id);await db.execute('DELETE FROM playlists WHERE id=?',[subject.id]);await refresh();if(open){go('home');history=['home'];cursor=0}}
+  else if(mode==='Delete playlist'&&subject){const open=page===String(subject.id);const held=(await query<{track:number}>('SELECT track FROM entries WHERE playlist=?',[subject.id])).map(e=>e.track);await db.execute('DELETE FROM playlists WHERE id=?',[subject.id]);await forget(held);await refresh();if(open){go('home');history=['home'];cursor=0}}
   else if(mode==='Rename playlist'&&subject){if(!name.trim())return;await db.execute('UPDATE playlists SET name=? WHERE id=?',[name.trim(),subject.id]);await refresh()}
   else if(mode==='Create playlist'){
    if(!name.trim())return;const id=await create(name.trim());if(adding)await addTo(id,(await keep(adding)).id);await refresh();go(String(id));
@@ -383,7 +409,7 @@
   dialog.close();
  }
  async function add(list:List,t:Track){menu='';const result=await addTo(list.id,(await keep(t)).id);notify(result.rowsAffected?'Added to '+list.name:'Already in '+list.name);await refresh()}
- async function remove(t:Track){menu='';await db.execute('DELETE FROM entries WHERE playlist=? AND track=?',[Number(page),t.id]);await refresh()}
+ async function remove(t:Track){menu='';await db.execute('DELETE FROM entries WHERE playlist=? AND track=?',[Number(page),t.id]);await forget([t.id]);await refresh()}
  async function scan(rescan=false){
   if(scanning)return;
   if(!desktop){await modal('Local folders');return}
@@ -393,31 +419,42 @@
    await db.execute("DELETE FROM tracks WHERE source='local' AND locator IN (SELECT value FROM json_each(?))",[JSON.stringify([...await hidden()])]);await refresh();go('local');notify(`${stats.found} added or updated, ${stats.unchanged} unchanged, ${stats.skipped} skipped`);
   }catch(e){error(e)}finally{scanning=''}
  }
- // A list from another service: its songs are looked for on YouTube, a few at a time, and saved as they are found.
- let finding=$state(''),halt=false;
+ // A list from another service. Its songs are looked for on YouTube when they are about to play.
+ let bringing=$state(false);
  async function bring(link:string){
-  finding='Reading the list…';halt=false;
+  bringing=true;
   try{
-   let playlist=0;
-   const {title,found,missed,cut}=await importList(link,{
-    stopped:()=>halt,
-    step:async(title,tracks,done,all)=>{
-     if(tracks.length){playlist||=await create(title);for(const t of tracks)await addTo(playlist,(await put(t)).id);await refresh()}
-     finding=`Finding ${done} of ${all}`;
-    },
-   });
-   if(!playlist){notify('None of these songs were found on YouTube.');return}
+   const list=await importList(link),{playlist,done}=await saveList(list);await refresh();
    ytQuery='';if(page==='youtube')go(String(playlist));
-   notify(`${found} added to ${title}${missed?`, ${missed} not found`:''}${cut?'. Spotify only shows the first 100 songs of a list':''}`);
-  }finally{finding=''}
+   notify(`${done} added to ${list.title}${list.cut?'. Spotify only shows the first 100 songs of a list':''}`);
+  }finally{bringing=false}
  }
  async function youtube(){
   const q=ytQuery.trim();if(!q||busy)return;busy=true;
   try{
+   // An album link shows its songs without saving anything.
+   if(outside(q)&&/\/album\//i.test(q)){
+    bringing=true;
+    const songs=await findSongs((await importList(q)).songs).finally(()=>bringing=false);
+    if(!songs.length){notify('None of these songs were found on YouTube.');return}
+    trail=[];show({cards:[],cardKind:'songs',found:await preview(songs)});go('youtube');ytQuery='';return;
+   }
    if(outside(q)){await bring(q);return}
-   if(ytKind!=='songs'&&desktop&&!parseLink(q)){
-    const cards=await browse(ytKind,q);if(!cards.length){notify(`No ${ytKind} found.`);return}
-    trail=[];show({cards,cardKind:ytKind,found:[]});go('youtube');return;
+   if(desktop&&!parseLink(q)){
+    const kind=ytKind,apple=ytSource==='apple';
+    if(apple&&kind==='playlists'){
+     notify('Apple Music playlist search is unavailable. Import a playlist link in Streaming.');return;
+    }
+    if(kind!=='songs'){
+     const cards=apple&&kind!=='playlists'?await appleCards(q,kind):await browse(kind,q);
+     if(!cards.length){notify(`No ${kind} found.`);return}
+     trail=[];show({cards,cardKind:kind,found:[],apple});go('youtube');return;
+    }
+    if(apple){
+     const songs=await appleSongs(q);
+     if(!songs.length){notify('No songs found on Apple Music.');return}
+     trail=[];show({cards:[],cardKind:'songs',found:await preview(songs),apple});go('youtube');ytQuery='';return;
+    }
    }
    const {title,tracks}=await lookup(q,apiKey);
    if(!tracks.length){notify('No embeddable videos found.');return}
@@ -437,7 +474,7 @@
   const arrow=e.key==='ArrowRight'||e.key==='ArrowLeft';
   // The focused timeline would otherwise take the arrows and move by its 0.1s step.
   const timeline=arrow&&e.target instanceof HTMLInputElement&&!!e.target.closest('.timeline');
-  if((e.target instanceof HTMLInputElement&&!timeline) || e.target instanceof HTMLSelectElement || e.target instanceof HTMLOptionElement || e.altKey||e.ctrlKey||e.metaKey)return;
+  if((e.target instanceof HTMLInputElement&&!timeline) || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLOptionElement || e.altKey||e.ctrlKey||e.metaKey)return;
   if(e.code==='Space'){e.preventDefault();if(!e.repeat)toggle()}
   else if(arrow){e.preventDefault();player.skip(e.key==='ArrowLeft'?-5:5)}
  }
@@ -477,7 +514,7 @@
   {/each}
   </div>
  </div>
- <div class="settings"><button class="open" title="Settings" onclick={()=>modal('Settings')}><Settings size={18}/>Settings</button><button title="Appearance" class="icon" onclick={()=>{appearance=!appearance;navOpen=false}}><Palette size={18}/></button><button title="Sound and effects" class="icon" onclick={()=>{equalizing=true;navOpen=false}}><SlidersHorizontal size={18}/></button></div>
+ <div class="settings"><button class="open" title="Settings" onclick={()=>modal('Settings')}><Settings size={18}/>Settings</button><button title="Appearance" class="icon" onclick={()=>{appearance=!appearance;navOpen=false}}><Palette size={18}/></button>{#if phone.current}<button title="Sound and effects" class="icon" onclick={()=>{equalizing=true;navOpen=false}}><SlidersHorizontal size={18}/></button>{/if}</div>
 </aside>
 <div class="workspace">
  <header data-tauri-drag-region>
@@ -525,9 +562,16 @@
   {/if}
   <div class={['top',{stick:page==='youtube'||headed}]}>
   {#if page==='youtube'}
-   <section class={['connect',{raised:scroll>0}]} bind:offsetHeight={connectHeight}><h2>YouTube Search</h2>
-    {#if desktop}<div class="group kinds" role="group" aria-label="Search for">{#each ['songs','albums','artists','playlists'] as kind (kind)}<button aria-pressed={ytKind===kind} onclick={()=>ytKind=kind as Kind}>{kind[0].toUpperCase()+kind.slice(1)}</button>{/each}</div>{/if}
-    <form onsubmit={e=>{e.preventDefault();if(phone.current)(document.activeElement as HTMLElement).blur();youtube()}}><input aria-label="Search YouTube" placeholder={engine?'Search, or paste a YouTube, Spotify, Apple Music or Deezer link':'Search, or paste a video or playlist link'} bind:value={ytQuery} required/><button class="primary" disabled={busy}>{finding||(busy?'Searching…':parseLink(ytQuery)?.list||outside(ytQuery)?'Import':'Search')}</button>{#if finding}<button class="tonal" type="button" style:align-self="center" onclick={()=>halt=true}>Stop</button>{/if}</form>
+   <section class={['connect',{raised:scroll>0}]} bind:offsetHeight={connectHeight}><h2>Search</h2>
+    {#if desktop}
+     <div class="group kinds" role="group" aria-label="Search source">
+      <button aria-pressed={ytSource==='youtube'} onclick={()=>ytSource='youtube'}>YouTube</button>
+      <button aria-pressed={ytSource==='apple'} onclick={()=>ytSource='apple'}>Apple Music</button>
+     </div>
+     <div class="group kinds" style:grid-column="1/-1" role="group" aria-label="Search for">{#each ['songs','albums','artists','playlists'] as kind (kind)}<button aria-pressed={ytKind===kind} onclick={()=>ytKind=kind as Kind}>{kind[0].toUpperCase()+kind.slice(1)}</button>{/each}</div>
+    {/if}
+    <form onsubmit={e=>{e.preventDefault();if(phone.current)(document.activeElement as HTMLElement).blur();youtube()}}><input aria-label={'Search '+service} placeholder={ytSource==='apple'?'Search Apple Music, or paste a link':engine?'Search YouTube, or paste a YouTube, Spotify, Apple Music or Deezer link':'Search YouTube, or paste a video or playlist link'} bind:value={ytQuery} required/><button class="primary" disabled={busy}>{bringing?'Importing…':(busy?'Searching…':parseLink(ytQuery)?.list||outside(ytQuery)?'Import':'Search')}</button></form>
+    {#if ytSource==='apple'}<p>Apple Music results play through YouTube. No Apple account required.</p>{/if}
     {#if !desktop}<p>Video links work without a key. Search and playlist imports need a <button class="accent" onclick={()=>modal('Settings')}>YouTube Data API key</button>.</p>{/if}
    </section>
   {/if}
@@ -541,10 +585,10 @@
   {/if}
   {#if page==='youtube'&&result.cards.length}
    {#if result.view}<h3>Albums</h3>{/if}
-   <Cards cards={result.cards} kind={result.cardKind} open={card=>void openCard(card)}/>
+    <Cards cards={result.cards} kind={result.cardKind} apple={result.apple} open={card=>void openCard(card)}/>
   {/if}
   {#if searching}
-   <div class={['waiting',{sleeves:ytKind!=='songs'}]} role="status" aria-label="Searching YouTube">{#each {length:8}}<i></i>{/each}</div>
+    <div class={['waiting',{sleeves:ytKind!=='songs'}]} role="status" aria-label={'Searching '+service}>{#each {length:8}}<i></i>{/each}</div>
   {/if}
   <div class={['sectionhead',{gone:searching||page==='youtube'&&!found.length,plbar:headed,big:!!list,docked,raised:docked&&scroll>0}]} bind:offsetHeight={headHeight} bind:this={barhead}>
    {#if list}<button class="barplay primary" title={isPlaying(list)?'Pause':'Play playlist'} disabled={!count} onclick={headPlay}>{#if isPlaying(list)}<Pause size={18} fill="currentColor"/><span>Pause</span>{:else}<Play size={18} fill="currentColor"/><span>Play</span>{/if}</button>{/if}
@@ -577,7 +621,7 @@
   </div>
   {#snippet start()}
    {#if text||source}<button class="tonal" onclick={()=>text=source=''}>Clear filters</button>
-   {:else if page==='home'||page==='local'}<button class="primary" disabled={!!scanning} onclick={()=>scan()}><FolderPlus size={18}/>Add folder</button><button class="tonal" onclick={()=>go('youtube')}>Search YouTube</button>
+   {:else if page==='home'||page==='local'}<button class="primary" disabled={!!scanning} onclick={()=>scan()}><FolderPlus size={18}/>Add folder</button><button class="tonal" onclick={()=>go('youtube')}>Search music</button>
    {:else if page!=='youtube'}<button class="tonal" onclick={()=>go('home')}>Browse all tracks</button>{/if}
   {/snippet}
   {#if ready&&!searching&&!(page==='youtube'&&!found.length&&(result.cards.length||result.view))}<Tracks {player} {start} arranging={reorderable} reorder={(a,b)=>void moveSong(a,b).catch(error)} {selecting} {chosen} {pick} {version} {filter} {scroll} {height} bind:count bind:total {like} {notify} play={(n)=>{playingMix=0;run(n)}} menu={(e,t)=>{e.stopPropagation();popup('track',e,t)}}/>{/if}
@@ -588,7 +632,7 @@
 <Tabs tabs={[...navigation,{id:'lists',label:'Playlists',tab:'Playlists',icon:ListMusic}]} at={navOpen||list?navigation.length:navigation.findIndex(item=>item.id===page)} choose={section}/>
 {#if menu}<ContextMenu head={menuHead()} quick={quick()} items={entries()} x={mx} y={my} close={()=>menu=''}/>{/if}
 {#if news}<WhatsNew close={()=>{news=false;setting('whatsnew','1.2').catch(error)}}/>{/if}
-{#if equalizing}<Equalizer file={player.file} fail={error} close={()=>equalizing=false}/>{/if}
+{#if equalizing}<Equalizer file={player.file} transcoding={player.transcoding} fail={error} close={()=>equalizing=false}/>{/if}
 {#if editing}<EditDetails tracks={editing} fail={error} done={changed=>void edited(changed).catch(error)}/>{/if}
 <input type="file" accept="image/*" hidden bind:this={picker} onchange={upload}/>
 {#if cropping}<Cropper file={cropping} fail={error} done={cover=>{cropping=undefined;if(cover)void setIcon(iconFor,cover).catch(error)}}/>{/if}
@@ -600,6 +644,7 @@
    <p>Cadence searches without a key and uses this one only if that fails. It is stored on this device. Official embeds may show ads.</p>
    <LastFm/>
    {#if discord.ready}<Discord/>{/if}
+   <Tidy downloaded={downloads.items} removed={ids=>{player.drop(new Set(ids));void refresh()}}/>
    {#if folders.length}<strong>Music folders</strong>{#each folders as folder}<p class="cut" title={folder}>{folder}</p>{/each}{/if}
    <div class="pair">
     <button class="chip" type="button" onclick={()=>{dialog.close();appearance=true}}><Palette size={16}/>Appearance</button>

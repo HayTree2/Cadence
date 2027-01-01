@@ -27,7 +27,11 @@ pub fn boost(bass: f32) {
 #[tauri::command]
 pub fn equalizer(gains: [f32; 5]) {
     for (slot, gain) in GAINS.iter().zip(gains) {
-        let gain = if gain.is_finite() { gain.clamp(-12., 12.) } else { 0. };
+        let gain = if gain.is_finite() {
+            gain.clamp(-12., 12.)
+        } else {
+            0.
+        };
         slot.store(gain.to_bits(), Relaxed);
     }
     CHANGE.fetch_add(1, Relaxed);
@@ -102,7 +106,13 @@ impl<S: Source> Equalized<S> {
                 .iter()
                 .zip(gains)
                 .enumerate()
-                .map(|(i, (f, g))| if i == 0 { shelf(rate, 105., g) } else { peak(rate, *f, g) })
+                .map(|(i, (f, g))| {
+                    if i == 0 {
+                        shelf(rate, 105., g)
+                    } else {
+                        peak(rate, *f, g)
+                    }
+                })
                 .collect()
         };
         // Make room for half of the biggest boost. Turning down by all of it left the boosted
@@ -192,7 +202,9 @@ mod tests {
         assert!(bass > 1.3);
         assert!(mids > 0.55 && mids < 0.65);
         // A full-scale song never goes past full scale.
-        let full: Vec<f32> = (0..44100).map(|i| (2. * PI * 60. * i as f32 / 44100.).sin()).collect();
+        let full: Vec<f32> = (0..44100)
+            .map(|i| (2. * PI * 60. * i as f32 / 44100.).sin())
+            .collect();
         assert!(Equalized::new(SamplesBuffer::new(1, 44100, full)).all(|x| x.abs() <= 1.0));
         equalizer([0.; 5]);
     }

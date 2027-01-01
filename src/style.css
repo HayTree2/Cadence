@@ -189,6 +189,40 @@ main{position:relative;flex:1;overflow:auto;overflow-anchor:none;margin-right:va
 .backdrop{position:fixed;inset:0;z-index:-1;overflow:hidden;background:var(--frame)}
 .backdrop div{position:absolute;background-size:cover;background-position:center}
 .backdrop i{position:absolute;inset:0;background:var(--art-bg)}
+:root[data-clear] body{background:none!important}
+/* A see-through window. Whatever is painted behind words fades by the same share; menus, dialogs and panels
+   keep their full colour. Words get a soft shade in the theme's own tone, to stay readable on any desktop. */
+:root[data-clear]{background:none;--solid:calc(100% - var(--clear)*100%);--frame-full:var(--frame);--stage-full:var(--stage);--well-full:var(--well);--high-full:var(--high);--tonal-full:var(--tonal);--tonal-high-full:var(--tonal-high);--on-tonal-full:var(--on-tonal);--soft-full:var(--soft);--muted-full:var(--muted);--shade:color-mix(in srgb,var(--frame) calc(var(--clear)*100%),transparent)}
+:root[data-clear] :is(aside,.workspace,footer,.titlebar){
+ --frame:color-mix(in srgb,var(--frame-full) var(--solid),transparent);
+ --stage:color-mix(in srgb,var(--stage-full) var(--solid),transparent);
+ --well:color-mix(in srgb,var(--well-full) var(--solid),transparent);
+ --high:color-mix(in srgb,var(--high-full) var(--solid),transparent);
+ --tonal:color-mix(in srgb,var(--tonal-full) var(--solid),transparent);
+ --tonal-high:color-mix(in srgb,var(--tonal-high-full) var(--solid),transparent);
+ --on-tonal:color-mix(in oklab,var(--on-tonal-full) calc(50% + var(--solid)/2),var(--lead));
+ --soft:color-mix(in oklab,var(--soft-full) var(--solid),var(--text));
+ --muted:color-mix(in oklab,var(--muted-full) var(--solid),var(--text));
+ text-shadow:0 0 1px var(--shade),0 1px 3px var(--shade),0 0 8px var(--shade);
+}
+/* Buttons and fields do not take this over by themselves. */
+:root[data-clear] :is(aside,.workspace,footer) :is(button,input,select){text-shadow:inherit}
+:root[data-clear] :is(aside,.workspace,footer,.titlebar) svg.lucide{filter:drop-shadow(0 0 1.5px var(--shade))}
+/* What the mouse is on always shows. */
+:root[data-clear] :is(aside,.workspace,footer) :is(button,label,.song):hover{--well:color-mix(in srgb,var(--well-full) max(var(--solid),50%),transparent);--high:color-mix(in srgb,var(--high-full) max(var(--solid),50%),transparent)}
+:root[data-clear] main{--soft:inherit;--muted:inherit}
+/* The transitions of every button, without the one for text: it would restyle all their icons and words in every frame of a glide. */
+:where(:root[data-clear] :is(aside,.workspace,footer)) button{transition-property:background-color,--none,border-color,border-radius,transform}
+/* These move with every frame of a glide, so they have a value of their own that nothing inherits. */
+@property --now{syntax:'*';inherits:false}
+:root[data-clear] :is(aside,footer){background:color-mix(in srgb,var(--frame-full) calc((1 - var(--now,var(--clear)))*var(--side-alpha)),transparent)}
+:root[data-clear][data-scheme] main{background:color-mix(in srgb,var(--stage-full) calc((1 - var(--now,var(--clear)))*var(--rest,100%)),transparent);box-shadow:0 0 0 var(--bar) color-mix(in srgb,var(--frame-full) calc((1 - var(--now,var(--clear)))*var(--side-alpha)),transparent)}
+:root[data-clear][data-image] main{--rest:var(--page-alpha)}
+:root[data-clear] .backdrop{opacity:calc(1 - var(--now,var(--clear)))}
+:root[data-clear] .titlebar::after{opacity:var(--solid)}
+:root[data-clear] .wash{opacity:calc(.5*(1 - var(--clear)));transition:opacity .2s}
+:root[data-clear] :is(aside,.workspace,footer) :is(.primary,.play),:root[data-clear] :is(.primary,.play) svg.lucide{text-shadow:none;filter:none}
+:root[data-clear] ::picker(select){background:var(--high-full);text-shadow:none}
 .particles{position:fixed;inset:0;z-index:6;width:100%;height:100%;pointer-events:none}
 
 @media(hover:hover){
@@ -507,3 +541,32 @@ dialog .chip,dialog .tonal{background:var(--high)}
 @media(prefers-reduced-motion:reduce){
  *,::before,::after{animation:none!important;transition-property:color,background-color,border-color,opacity!important}
 }
+/* Sidebar text over the wallpaper goes from black, when the bar is see-through, to white as it gets darker.
+   The highlighted rows keep their light text. */
+:root[data-image]:not([data-scheme=light]) aside{--ink:color-mix(in srgb,#fff clamp(0%,calc((var(--side-alpha) - 35%) * 10),100%),#000);--text:var(--ink);--soft:var(--ink);--muted:var(--ink);text-shadow:none}
+:root[data-image]:not([data-scheme=light]) aside :is(button,small,p,span){text-shadow:none}
+:root[data-image]:not([data-scheme=light]) aside .selected{--text:var(--on-tonal);--soft:var(--on-tonal);--muted:var(--on-tonal)}
+:root[data-image]:not([data-scheme=light]) aside .lists button:not(.selected),:root[data-image]:not([data-scheme=light]) aside .lists button:not(.selected) small{color:var(--ink)}
+/* The sidebar, top bar and bottom bar are one sheet with a rounded hole for the page, so nothing
+   overlaps into darker patches or shows a join where they meet. */
+@media(min-width:760px){
+ aside,footer:not(.stage){background:none;backdrop-filter:none}
+ main{box-shadow:none}
+ #app::after{
+  --l:var(--side);--t:var(--bar);--r:var(--gutter);--b:calc(var(--player) + var(--tabs));--c:var(--r-l);
+  --w:calc(100vw - var(--l) - var(--r));--h:calc(100dvh - var(--t) - var(--b));
+  content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:color-mix(in srgb,var(--frame) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur));
+  mask-image:linear-gradient(#000,#000),linear-gradient(#000,#000),linear-gradient(#000,#000),
+   radial-gradient(closest-side,#000 calc(100% - 1px),transparent),radial-gradient(closest-side,#000 calc(100% - 1px),transparent),
+   radial-gradient(closest-side,#000 calc(100% - 1px),transparent),radial-gradient(closest-side,#000 calc(100% - 1px),transparent);
+  mask-repeat:no-repeat;mask-composite:subtract,add,add,add,add,add,add;
+  mask-size:100% 100%,calc(var(--w) - 2 * var(--c)) var(--h),var(--w) calc(var(--h) - 2 * var(--c)),
+   calc(2 * var(--c)) calc(2 * var(--c)),calc(2 * var(--c)) calc(2 * var(--c)),calc(2 * var(--c)) calc(2 * var(--c)),calc(2 * var(--c)) calc(2 * var(--c));
+  mask-position:0 0,left calc(var(--l) + var(--c)) top var(--t),left var(--l) top calc(var(--t) + var(--c)),
+   left var(--l) top var(--t),right var(--r) top var(--t),left var(--l) bottom var(--b),right var(--r) bottom var(--b);
+ }
+ #app:has(footer.stage)::after{display:none}
+}
+/* The whole song panel follows the same slider as the bar at its top. */
+:root[data-image] main,:root[data-image][data-scheme=light] main{background:color-mix(in srgb,var(--stage) var(--head-alpha),transparent)}

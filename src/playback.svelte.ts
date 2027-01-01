@@ -1,12 +1,15 @@
+import {sleep,setSleep} from './sleep.svelte';
 import { invoke } from '@tauri-apps/api/core';
-import { byId, db, setting, getSetting, desktop, engine, type Track } from './library';
+import { byId, db, one, setting, getSetting, desktop, engine, type Track } from './library';
+import {isDownloaded} from './downloads.svelte';
 import { loadAPI } from './youtube';
+import {locate} from './importer';
 import {untrack} from 'svelte';
 import {attachWebAudio,detachWebAudio,resumeWebAudio} from './webaudio';
 import {altered,effects,mixing,tempo} from './sound.svelte';
 
 type AudioAction='load'|'pause'|'play'|'stop'|'seek'|'state'|'volume';
-type Status={position:number,ended:boolean,paused:boolean};
+type Status={position:number,ended:boolean,paused:boolean,transcoding?:boolean};
 type Stream={url:string,title:string,artist:string,duration:number};
 const native=(action:AudioAction,value?:number,id?:number,path?:string,fade=0)=>invoke<Status>('audio',{action,id:id??null,value:value??null,path:path??null,fade});
 // Windows has WebView2 request interception (src-tauri/src/adblock.rs), so the video view
@@ -33,6 +36,7 @@ export class Playback {
  own=$state(false);
  /** The file the native player is reading. */
  file=$state('');
+ transcoding=$state(false);
  readonly embed=embedPlayer;
  videoHost!:HTMLDivElement;
  private _expanded=$state(false);
@@ -129,12 +133,11 @@ export class Playback {
   let done=0;
   for(const id of ids){
    if(done>=3)break;
-   const t=await byId(id).catch(()=>undefined);if(!t||t.source!=='youtube')continue;
+   const t=await byId(id).catch(()=>undefined);if(!t||t.source!=='youtube'||isDownloaded(t))continue;
    done++;
    const key=t.locator;if(this.prefetching.has(key))continue;
    this.prefetching.add(key);
-   void invoke('youtube_audio',{id:key,fresh:false})
-    .then(()=>invoke('youtube_cached_audio',{id:key}))
+   void locate(t).then(async found=>{if(!found)return;await invoke('youtube_audio',{id:t.locator,fresh:false});await invoke('youtube_cached_audio',{id:t.locator})})
     .catch(()=>{this.prefetching.delete(key)});
   }
  }
@@ -142,6 +145,10 @@ export class Playback {
  rekey(from:number,to:number){
   const swap=(ids:number[])=>ids.map(id=>id===from?to:id);
   this.order=swap(this.order);this.original=swap(this.original);if(this.current?.id===from)this.current.id=to;
+ }
+ // Puts back the song, queue and place from last time, without starting to play.
+ restore(track:Track,order:number[],index:number,position:number){
+  this.current=track;this.duration=track.duration;this.order=order;this.original=[...order];this.index=index;this.seek(position);
  }
  // Takes deleted songs out of the queue; stops if the one playing is among them.
  drop(gone:Set<number>){
@@ -151,7 +158,7 @@ export class Playback {
  }
  private release(blend=0){
   ++this.session;clearInterval(this.poll);this.loaded=false;this.playing=false;this.position=this.wanted=0;
-  this.dropMedia();this.killVideo();this.file='';
+  this.dropMedia();this.killVideo();this.file='';this.transcoding=false;
   const sounding=this.nativeLoaded||this.blend>0;this.nativeLoaded=false;this.blend=blend;
   if(sounding&&!blend)this.enqueue(async()=>{await native('stop')});
  }
@@ -159,6 +166,8 @@ export class Playback {
  private settle(){if(!this.blend)return;this.blend=0;this.enqueue(async()=>{await native('stop')})}
  // How long to blend into the next song, once the end of this one is that near. Otherwise 0.
  private ending(){
+  // No crossfade into a song the sleep timer may stop before.
+  if(sleep.choice==='song'||sleep.choice==='album')return 0;
   if(!engine||!mixing.fade||!this.playing||this.yt||this.duration<10)return 0;
   if(this.repeat===0&&this.index+1>=this.order.length)return 0;
   const left=(this.duration-this.position)/tempo();
@@ -220,8 +229,11 @@ export class Playback {
  // Spotify-style metadata refresh: adopt the title/artist/duration the backend learned.
  private adopt(t:Track,title:string,artist:string,duration:number){
   const d=Math.round(duration);if(!title||!d)return;
-  if(t.title==='YouTube video'||Math.abs(t.duration-d)>1){
-   t.title=title;t.artist=artist||t.artist;t.duration=d;
+  const unnamed=t.title==='YouTube video';
+  if(unnamed||Math.abs(t.duration-d)>1){
+   // A song that has a name keeps it: an imported one is not called what its video is called.
+   if(unnamed){t.title=title;t.artist=artist||t.artist}
+   t.duration=d;
    if(t.id>0)void db.execute('UPDATE tracks SET title=?,artist=?,duration=? WHERE id=?',[t.title,t.artist,d,t.id]).then(this.refresh);
   }
  }
@@ -230,7 +242,41 @@ export class Playback {
  // so one failed load is re-resolved (fresh) and resumes where it left off. If resolution
  // itself fails, fall back to the official embed so the track can still play.
  private async youtubeAudio(t:Track,token:number,fresh=false,resume=0,attempt=0){
+  const located=await locate(t).catch(e=>{if(token===this.session)this.settle();throw e});
+  if(token!==this.session)return;
+  if(!located){
+   this.settle();this.notify(`"${t.title}" was not found on YouTube.`);
+   if(this.index+1<this.order.length)this.next();else this.playing=false;
+   return;
+  }
   const started=performance.now();
+  if(desktop){
+   const local=await invoke<string|null>('download_file',{media:`youtube:${t.locator}`}).catch(()=>null);
+   if(token!==this.session)return;
+   if(local){
+    try{
+     await native('load',this.volume,undefined,local,this.blend);if(token!==this.session)return;
+     this.blend=0;this.nativeLoaded=true;this.loaded=true;this.file=local;
+     resume=this.wanted||resume;this.wanted=0;
+     if(resume>0)await native('seek',resume);
+     if(token!==this.session)return;
+     let sounded=false;
+     const heard=()=>{if(sounded)return;sounded=true;console.log(`[yt] ${t.locator} offline file, native first sound ${Math.round(performance.now()-started)} ms`)};
+     this.pollNative(t,token,heard);
+     if(this._expanded)this.startVideo(t,token);
+     void this.prefetchNext();
+     return;
+    }catch(e){
+     if(token!==this.session)return;
+     if(this.nativeLoaded){
+      this.nativeLoaded=false;this.loaded=false;this.file='';
+      await native('stop').catch(()=>{});
+      if(token!==this.session)return;
+     }
+     console.warn(`[yt] ${t.locator} offline file failed, streaming instead: ${String(e).slice(0,140)}`);
+    }
+   }
+  }
   let info:Stream;
   try{info=await invoke<Stream>('youtube_audio',{id:t.locator,fresh})}
   catch(e){
@@ -255,16 +301,27 @@ export class Playback {
    if(token!==this.session)return;
    if(path){
     try{
-     await native('load',this.volume,undefined,path,this.blend);if(token!==this.session)return;
-     this.blend=0;this.nativeLoaded=true;this.loaded=true;this.file=path;resume=this.wanted||resume;this.wanted=0;
+     const status=await native('load',this.volume,undefined,path,this.blend);if(token!==this.session)return;
+     this.blend=0;this.nativeLoaded=true;this.loaded=true;this.file=path;this.transcoding=!!status.transcoding;
+     resume=this.wanted||resume;this.wanted=0;
      if(resume>0)await native('seek',resume);
+     if(token!==this.session)return;
      const fetched=performance.now();let sounded=false;
      const heard=()=>{if(sounded)return;sounded=true;console.log(`[yt] ${t.locator} resolve ${Math.round(resolved-started)} ms, local file ${Math.round(fetched-resolved)} ms, native first sound ${Math.round(performance.now()-started)} ms`)};
      this.pollNative(t,token,heard);
      if(this._expanded)this.startVideo(t,token);
      void this.prefetchNext();
      return;
-    }catch(e){console.warn(`[yt] ${t.locator} native playback failed, streaming instead: ${String(e).slice(0,140)}`)}
+    }catch(e){
+     if(token!==this.session)return;
+     this.transcoding=false;this.file='';
+     if(this.nativeLoaded){
+      this.nativeLoaded=false;this.loaded=false;
+      await native('stop').catch(()=>{});
+      if(token!==this.session)return;
+     }
+     console.warn(`[yt] ${t.locator} native playback failed, streaming instead: ${String(e).slice(0,140)}`);
+    }
    }
   }
   this.settle();
@@ -477,9 +534,22 @@ export class Playback {
   this.yt=player;
  }
  private finish(blend=0){
+  if(sleep.choice==='song'){setSleep(null);this.rest();return}
+  if(sleep.choice==='album'){void this.afterAlbum();return}
+  this.onward(blend);
+ }
+ private onward(blend=0){
   if(this.repeat===2)this.select(this.index,blend);
   else if(this.index+1<this.order.length||this.repeat===1)this.next(blend);
-  else {this.playing=false;this.loaded=false;this.position=0;clearInterval(this.poll)}
+  else this.rest();
+ }
+ private rest(){this.playing=false;this.loaded=false;this.position=0;clearInterval(this.poll)}
+ // Carries on while the next song is from the same album.
+ private async afterAlbum(){
+  const token=this.session,album=this.current?.album,id=this.repeat===2?undefined:this.order[this.index+1];
+  const next=id===undefined?undefined:await one<{album:string}>('SELECT album FROM tracks WHERE id=?',[id]);
+  if(token!==this.session)return;
+  if(album&&next?.album===album)this.onward();else{setSleep(null);this.rest()}
  }
  next(blend=0){if(this.order.length)this.select((this.index+1)%this.order.length,blend)}
  previous(){if(this.position>3)this.seek(0);else if(this.order.length)this.select((this.index+this.order.length-1)%this.order.length)}

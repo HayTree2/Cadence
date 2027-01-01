@@ -89,7 +89,12 @@ json lyrics(const fs::path &file, const std::string &artist, const std::string &
         if (!exact.is_null()) all.push_back(std::move(exact));
     }
     const auto words = pick_lyrics(all, duration);
-    return words.empty() ? json() : json{{"text", words}, {"online", true}};
+    if (words.empty()) return {};
+    // Which entry the words came from, so the app can link to its page.
+    json id;
+    for (auto &e : all)
+        if (text(e, "syncedLyrics") == words || text(e, "plainLyrics") == words) { id = at(e, "id"); break; }
+    return {{"text", words}, {"online", true}, {"id", id}};
 }
 
 // ---- Last.fm ---------------------------------------------------------------------

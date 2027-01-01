@@ -5,9 +5,12 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <thread>
+#include <unordered_set>
 
 #define CHECK(ok) do { if (!(ok)) { printf("FAILED line %d: %s\n", __LINE__, #ok); exit(1); } } while (0)
 template <class Work> static bool fails(Work work) {
@@ -205,6 +208,142 @@ static void drag() {
     CHECK(std::abs(ease(0, 300, .02) - ease(ease(0, 300, .01), 300, .01)) < 1e-6);
 }
 
+static uint64_t sample_hash(const std::vector<float> &samples) {
+    uint64_t hash = 14695981039346656037ull;
+    const auto *bytes = reinterpret_cast<const unsigned char *>(samples.data());
+    for (size_t i = 0; i < samples.size() * sizeof(float); i++) hash = (hash ^ bytes[i]) * 1099511628211ull;
+    return hash;
+}
+
+static void system_audio() {
+    using clock = std::chrono::steady_clock;
+    using milliseconds = std::chrono::duration<double, std::milli>;
+    set_effects(1, 1, 0, 0, 0);
+    set_equalizer({0, 0, 0, 0, 0});
+    // Simulate a partial decoder batch, a dry callback and recovery. The
+    // effects chain must preserve the partial batch without advancing the clock.
+    struct Delayed : Samples {
+        using Samples::Samples;
+        unsigned reads = 0;
+        bool buffering() const override { return reads <= 2; }
+        size_t read(float *out, size_t frames) override {
+            ++reads;
+            if (reads == 2) return 0;
+            return Samples::read(out, reads == 1 ? std::min(frames, size_t(123)) : frames);
+        }
+    };
+    std::vector<float> ramp(1536);
+    for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = (float)i / 2048;
+    auto position = std::make_shared<std::atomic<double>>(0);
+    auto delayed = with_equalizer(with_effects(std::make_unique<Delayed>(1, ramp), position));
+    for (int i = 0; i < 2; ++i) {
+        CHECK(take(*delayed, 1024).empty() && delayed->buffering());
+        CHECK(position->load() == 0);
+    }
+    CHECK(everything(*delayed) == ramp && !delayed->buffering());
+    // A dry callback in the middle of an Opus packet must preserve every sample.
+    auto encoded = with_bitrate(std::make_unique<Delayed>(1, ramp));
+    CHECK(take(*encoded, 1024).empty() && encoded->buffering());
+    const auto expected = everything(*with_bitrate(std::make_unique<Samples>(1, ramp)));
+    CHECK(!expected.empty() && everything(*encoded) == expected && !encoded->buffering());
+    encoded = with_bitrate(std::make_unique<Delayed>(1, ramp));
+    CHECK(take(*encoded, 1024).empty() && encoded->buffering());
+    encoded->seek(0);
+    CHECK(!encoded->buffering() && everything(*encoded) == expected);
+    const auto folder = local() / "audio";
+    for (const char *name : {"VhEoCOWUtcU-a.m4a", "P861nSghLeU-a.m4a"}) {
+        const auto file = folder / name;
+        if (!fs::exists(file)) {
+            printf("system audio: %s not present; skipped\n", name);
+            continue;
+        }
+        const auto opened = clock::now();
+        auto raw = open_song(file);
+        const double open_ms = milliseconds(clock::now() - opened).count(), duration = raw->length();
+        const unsigned rate = raw->rate, channels = raw->channels;
+        CHECK(rate && channels && std::abs(duration - (name[0] == 'V' ? 547.733 : 161.905)) < .1);
+        auto song = with_equalizer(with_effects(std::move(raw), std::make_shared<std::atomic<double>>(0)));
+        std::vector<float> out(1024 * channels);
+        const size_t midpoint = (size_t)(duration * rate / 2) / 1024 * 1024;
+        std::vector<float> reference;
+        std::unordered_set<uint64_t> chunks;
+        size_t total = 0, calls = 0, repeated = 0, late = 0;
+        double longest = 0, spent = 0;
+        for (;;) {
+            const auto before = clock::now();
+            const size_t got = song->read(out.data(), 1024);
+            const double elapsed = milliseconds(clock::now() - before).count();
+            if (!got) break;
+            CHECK(got <= 1024);
+            if (total == midpoint + 4096) reference = out;
+            calls++;
+            total += got;
+            CHECK(total <= (duration + 1) * rate);
+            spent += elapsed;
+            longest = std::max(longest, elapsed);
+            late += elapsed > 1024 * 1000. / rate;
+            out.resize(got * channels);
+            CHECK(std::all_of(out.begin(), out.end(), [](float x) { return std::isfinite(x); }));
+            repeated += !chunks.insert(sample_hash(out)).second;
+            out.resize(1024 * channels);
+        }
+        printf("system audio %s: %.3f s reported, %.3f s decoded, %u Hz x %u; open %.2f ms; %zu reads avg %.3f ms max %.3f ms, %zu late, %zu repeated chunks\n",
+               name, duration, (double)total / rate, rate, channels, open_ms, calls, spent / std::max(calls, size_t(1)), longest, late, repeated);
+        printf("decoded %zu frames\n", total);
+        CHECK(std::abs((double)total / rate - duration) < .1 && repeated == 0);
+        CHECK(reference.size() == out.size());
+        // Allow the AAC decoder to warm up before comparing the same passage.
+        song->seek((double)midpoint / rate);
+        CHECK(take(*song, 4096).size() == 4096 * channels);
+        const auto middle = take(*song, 1024);
+        CHECK(middle.size() == reference.size());
+        // A source reader may round its timestamp to a neighbouring frame.
+        double power = 0, difference = 1e30;
+        int lag = 0;
+        for (int offset = -2; offset <= 2; ++offset) {
+            double squared = 0;
+            power = 0;
+            for (size_t i = 2 * channels; i < middle.size() - 2 * channels; ++i) {
+                const double delta = middle[i + (ptrdiff_t)offset * channels] - reference[i];
+                squared += delta * delta;
+                power += reference[i] * reference[i];
+            }
+            if (squared < difference) { difference = squared; lag = offset; }
+        }
+        printf("system audio %s: midpoint seek offset %d frames, relative error %.6f\n", name, lag, std::sqrt(difference / power));
+        CHECK(power > 0 && difference < .01 * power);
+
+        auto paced = with_equalizer(with_effects(open_song(file, true), std::make_shared<std::atomic<double>>(0)));
+        const auto interval = std::chrono::duration<double>(1024. / paced->rate);
+        size_t short_reads = 0, paced_late = 0;
+        double paced_longest = 0, paced_total = 0;
+        auto next = clock::now();
+        for (int i = 0; i < 120; i++) {
+            next += std::chrono::duration_cast<clock::duration>(interval);
+            std::this_thread::sleep_until(next);
+            const auto before = clock::now();
+            const size_t got = paced->read(out.data(), 1024);
+            const double elapsed = milliseconds(clock::now() - before).count();
+            paced_total += elapsed;
+            short_reads += got < 1024;
+            paced_late += elapsed > 1024 * 1000. / paced->rate;
+            paced_longest = std::max(paced_longest, elapsed);
+        }
+        printf("system audio %s: paced pass %zu short reads, %zu over budget, avg %.4f ms max %.3f ms\n", name, short_reads, paced_late, paced_total / 120, paced_longest);
+        CHECK(!short_reads);
+        paced->seek(duration * .9);
+        paced->seek(1);
+        size_t after = 0;
+        const auto deadline = clock::now() + std::chrono::seconds(3);
+        while (after < rate && clock::now() < deadline) {
+            const auto got = paced->read(out.data(), 1024);
+            if (got < 1024) { CHECK(paced->buffering()); Sleep(1); }
+            after += got;
+        }
+        CHECK(after >= rate);
+    }
+}
+
 static void streams() {
     const json s = parse_stream("213.4\nA title\r\nof two lines\nNA\nhttps://example.com/a?expire=5\n");
     CHECK(text(s, "title") == "A title of two lines" && text(s, "artist").empty() && s["duration"] == 213 && text(s, "url") == "https://example.com/a?expire=5");
@@ -217,6 +356,75 @@ static std::string bytes(std::string_view hexes) {
     for (size_t i = 0; i < hexes.size(); i += 2) out += (char)std::stoi(std::string(hexes.substr(i, 2)), nullptr, 16);
     return out;
 }
+// A one-second synthetic tone with a fragmented MP4 priming edit.
+static void moved_start() {
+    const fs::path fixture = "native/tests/moved-start.m4a";
+    auto song = open_song(fixture);
+    const auto whole = everything(*song);
+    CHECK(std::abs((double)whole.size() / song->channels / song->rate - 1) < .1);
+    CHECK(*std::max_element(whole.begin(), whole.end()) > .05f);
+    song->seek(.5);
+    CHECK(std::abs((double)everything(*song).size() / song->channels / song->rate - .5) < .1);
+    // Exercise the realtime worker and its asynchronous seek through the full chain.
+    auto live = with_equalizer(with_effects(with_bitrate(open_song(fixture, true)), std::make_shared<std::atomic<double>>(0)));
+    CHECK(live->rate == 48000 && live->channels == 2);
+    CHECK(take(*live, 1024).size() == 2048);
+    live->seek(.25);
+    live->seek(.5);
+    size_t frames = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    do {
+        const auto part = take(*live, 1024);
+        frames += part.size() / 2;
+        if (part.empty() && !live->buffering()) break;
+        if (live->buffering()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(std::chrono::steady_clock::now() < deadline);
+    } while (true);
+    CHECK(std::abs(frames / 48000. - .5) < .1);
+    const auto empty = fs::temp_directory_path() / ("cadence-empty-" + std::to_string(GetCurrentProcessId()) + ".m4a");
+    CHECK(write_file(empty, read_file(fixture).substr(0, 700)));
+    const bool rejected = fails([&] { open_song(empty); });
+    fs::remove(empty);
+    CHECK(rejected);
+}
+
+static void bitrates() {
+    std::vector<float> song;
+    unsigned seed = 1;
+    const auto noise = [&] { return (float)((seed = seed * 1103515245 + 12345) >> 16 & 32767) / 32767 - .5f; };
+    for (unsigned i = 0; i < 48000 * 3; i++) for (int side = 0; side < 2; side++) song.push_back(.2f * noise() + .2f * std::sin(2 * PI * 440 * (float)i / 48000));
+    const auto plain = [&](unsigned rate = 48000) {
+        auto s = std::make_unique<Samples>(2, song);
+        s->rate = rate;
+        return s;
+    };
+    float before = 1e9f;
+    for (int wanted : {64, 100, 128, 204, 320, 364}) {
+        audio_quality(wanted);
+        size_t bytes = 0;
+        const auto heard = everything(*with_bitrate(plain(), &bytes));
+        float off = 0;
+        CHECK(heard.size() == song.size());
+        for (size_t i = 0; i < song.size(); i++) off += (heard[i] - song[i]) * (heard[i] - song[i]);
+        const double real = bytes * 8 / 1000. / std::ceil((48000 * 3 + 312) / 960.) / .02;
+        printf("asked %d kbps, got %.1f, difference from the song %.4f\n", wanted, real, std::sqrt(off / song.size()));
+        CHECK(std::abs(real - wanted) < .5);
+        CHECK(off < before);
+        before = off;
+    }
+    CHECK(std::sqrt(before / song.size()) < .03f);
+    size_t bytes = 0;
+    auto playing = with_bitrate(plain(44100), &bytes);
+    audio_quality(64);
+    take(*playing, 48000);
+    const size_t low = bytes;
+    audio_quality(364);
+    take(*playing, 48000);
+    CHECK((bytes - low) > low * 5);
+    playing->seek(2);
+    CHECK(std::abs((double)everything(*playing).size() / 2 / 48000 - (48000 * 3 / 44100. - 2)) < .01);
+}
+
 static void updates() {
     CHECK(newer("1.10.0", "1.9.9") && newer("v2.0.0", "1.2.0") && newer("1.2.0", "1.2.0-beta") && !newer("1.2.0", "1.2.0") && !newer("1.1.9", "1.2.0") && !newer("", "1.2.0"));
     // The first three examples of RFC 8032.
@@ -290,7 +498,7 @@ static void lists() {
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
-    struct { const char *name; void (*run)(); } all[] = {{"effects", effects}, {"equalizer", equalizer}, {"scanner", scanner}, {"lyrics and Last.fm", words}, {"media", media}, {"window drag", drag}, {"streams", streams}, {"updates", updates}, {"levels", levels}, {"lists", lists}};
+    struct { const char *name; void (*run)(); } all[] = {{"effects", effects}, {"equalizer", equalizer}, {"scanner", scanner}, {"lyrics and Last.fm", words}, {"media", media}, {"window drag", drag}, {"system audio", system_audio}, {"moved start", moved_start}, {"bitrates", bitrates}, {"streams", streams}, {"updates", updates}, {"levels", levels}, {"lists", lists}};
     for (auto &t : all) {
         try { t.run(); } catch (const std::exception &e) { printf("FAILED %s: %s\n", t.name, e.what()); return 1; }
         printf("ok  %s\n", t.name);

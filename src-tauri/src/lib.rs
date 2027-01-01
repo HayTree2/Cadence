@@ -2,6 +2,8 @@
 #[cfg(windows)]
 mod adblock;
 mod browse;
+mod discord;
+mod downloads;
 mod effects;
 mod equalizer;
 #[cfg(windows)]
@@ -14,8 +16,8 @@ mod newer;
 mod picture;
 mod player;
 mod scanner;
-mod ytdl;
 mod youtube;
+mod ytdl;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_sql::{DbInstances, DbPool, Migration, MigrationKind};
 const DB: &str = "sqlite:cadence.db";
@@ -53,11 +55,17 @@ pub fn run() {
         sql: include_str!("years.sql"),
         kind: MigrationKind::Up,
     };
+    let downloads = Migration {
+        version: 5,
+        description: "Offline downloads",
+        sql: include_str!("downloads.sql"),
+        kind: MigrationKind::Up,
+    };
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_sql::Builder::default()
-                .add_migrations(DB, vec![schema, numbers, covers, years])
+                .add_migrations(DB, vec![schema, numbers, covers, years, downloads])
                 .build(),
         );
     // Android has no yt-dlp binary; this plugin exposes the bundled Python build.
@@ -97,6 +105,10 @@ pub fn run() {
             youtube::youtube_cached_audio,
             youtube::youtube_cached_file,
             youtube::reset_audio_cache,
+            downloads::download_track,
+            downloads::delete_download,
+            downloads::downloads,
+            downloads::download_file,
             ytdl::pick_folder,
             ytdl::sync_folders,
             ytdl::pick_files,
@@ -115,7 +127,8 @@ pub fn run() {
             net::net,
             net::open_url,
             newer::newer_version,
-            newer::download_update
+            newer::download_update,
+            discord::discord
         ])
         .build(tauri::generate_context!())
         .expect("Cadence could not start")

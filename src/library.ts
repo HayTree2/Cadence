@@ -17,7 +17,8 @@ addEventListener('online',()=>broken.clear());
 export function art(t:Track){return broken.has(t.art)?'':t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art): t.art}
 // The scanner saves a large copy of each local cover next to the small one.
 export function largeArt(t:Track){return t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art.replace(/\.jpg$/,'-full.jpg')): t.art}
-export function time(s:number){s=Math.max(0,Math.floor(s||0));return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}
+// Like YouTube: 4:05, and from an hour up 3:00:05.
+export function time(s:number){s=Math.max(0,Math.floor(s||0));const two=(n:number)=>String(n).padStart(2,'0'),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}:${two(m)}:${two(s%60)}`:`${m}:${two(s%60)}`}
 export let db:Pick<Database,'select'|'execute'>;
 export async function query<T>(sql:string,args:unknown[]=[]){return db.select<T[]>(sql,args)}
 export async function one<T>(sql:string,args:unknown[]=[]){return (await query<T>(sql,args))[0]}
@@ -32,7 +33,7 @@ export async function preview(videos:Omit<Track,'id'|'liked'>[]){
  for(const v of videos){
   const saved=await one<Track>('SELECT * FROM tracks WHERE locator=? AND source=?',[v.locator,v.source]);
   if(saved){out.push(saved.id);continue}
-  const id=[...drafts.values()].find(d=>d.locator===v.locator)?.id??--draft;drafts.set(id,{...v,id,liked:0});out.push(id);
+  const id=[...drafts.values()].find(d=>d.locator===v.locator&&d.source===v.source)?.id??--draft;drafts.set(id,{...v,id,liked:0});out.push(id);
  }
  return out;
 }
@@ -43,6 +44,14 @@ export function listed(order:number[]){
 export async function byId(id:number){const d=drafts.get(id);if(d)return {...d};return one<Track>('SELECT * FROM tracks WHERE id=?',[id])}
 export async function create(name:string,cover=''){return (await db.execute('INSERT INTO playlists(name,cover) VALUES(?,?)',[name,cover])).lastInsertId!}
 export function addTo(list:number,id:number){return db.execute('INSERT OR IGNORE INTO entries(playlist,track) VALUES(?,?)',[list,id])}
+// Songs that are not local files, taken out of a playlist leave the library too, unless something else still holds them:
+// a like, another playlist, or a download. `spare` are ids to leave alone, such as the song playing.
+export async function forgetUnkept(ids:number[],spare:number[],downloaded:Iterable<string>){
+ const rows=await query<{id:number}>("SELECT id FROM tracks WHERE source!='local' AND liked=0 AND id IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT value FROM json_each(?)) AND source||':'||locator NOT IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT track FROM entries)",[JSON.stringify(ids),JSON.stringify(spare),JSON.stringify([...downloaded])]);
+ const gone=rows.map(r=>r.id);
+ if(gone.length)await db.execute('DELETE FROM tracks WHERE id IN (SELECT value FROM json_each(?))',[JSON.stringify(gone)]);
+ return gone;
+}
 export async function put(t:Omit<Track,'id'|'liked'>){
  const {source,locator,title,artist,album,duration,art}=t;
  await db.execute('INSERT INTO tracks(source,locator,title,artist,album,duration,art) VALUES(?,?,?,?,?,?,?) ON CONFLICT(source,locator) DO UPDATE SET title=excluded.title, artist=excluded.artist, album=excluded.album,duration=excluded.duration,art=excluded.art',[source,locator,title,artist,album,duration,art]);
@@ -52,17 +61,20 @@ export async function put(t:Omit<Track,'id'|'liked'>){
 // and songs without a number come last in their album, by title.
 const byYear=(way:'ASC'|'DESC')=>`min(nullif(year,0)) OVER (PARTITION BY album COLLATE NOCASE) ${way} NULLS LAST,album COLLATE NOCASE,number=0,number,title COLLATE NOCASE`;
 export const albumOrder=byYear('ASC');
+// Each word has to appear somewhere in the title, artist or album, in any order.
+const words=(text:string)=>text.trim().split(/\s+/).filter(Boolean);
+const match="instr(lower(title||' '||artist||' '||album),lower(?))>0";
 export function selection(f:Filter){
  if(f.page==='youtube'){
-  const {from,args}=listed(f.found??[]);const text=f.text.trim();
-  return {from:from+(text?" WHERE instr(lower(title||' '||artist),lower(?))>0":''),args:text?[...args,text]:args,order:' ORDER BY q.key'};
+  const {from,args}=listed(f.found??[]);const each=words(f.text);
+  return {from:from+(each.length?' WHERE '+each.map(()=>match).join(' AND '):''),args:[...args,...each],order:' ORDER BY q.key'};
  }
  const args:unknown[]=[]; const terms=['1'];let from=' FROM tracks t';
  if(Number(f.page)){from+=' JOIN entries e ON e.track=t.id';terms.push('e.playlist=?');args.push(Number(f.page))}
  if(f.page==='liked')terms.push('liked=1');
  if(f.page==='local'||f.source==='local')terms.push("source!='youtube'");
  if(f.source==='youtube')terms.push("source='youtube'");
- if(f.text.trim()){terms.push("instr(lower(title||' '||artist||' '||album),lower(?))>0");args.push(f.text.trim())}
+ for(const word of words(f.text)){terms.push(match);args.push(word)}
  from+=' WHERE '+terms.join(' AND ');
  const order=' ORDER BY '+({Title:'title COLLATE NOCASE',Artist:'artist COLLATE NOCASE','Oldest albums first':albumOrder,'Newest albums first':byYear('DESC'),Duration:'duration', 'Recently added':'t.id DESC'}[f.sort]??(Number(f.page)?'e.position':f.page==='local'?albumOrder:'t.id DESC'));
  return {from,args,order};

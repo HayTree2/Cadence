@@ -1,4 +1,5 @@
 // Videos and pictures from this PC: one behind the whole app, and a banner for any song.
+import {locate} from './importer';
 import {convertFileSrc,invoke} from '@tauri-apps/api/core';
 import {open} from '@tauri-apps/plugin-dialog';
 import {android,db,desktop,query,type Track} from './library';
@@ -36,6 +37,8 @@ export async function prepareBanners(){
  for(const b of await query<{source:string,locator:string,file:string}>('SELECT * FROM banners'))banners[`${b.source}:${b.locator}`]=b.file;
 }
 export async function setBanner(t:Track,file:string){
+ // An imported song is known by its video from its first play on.
+ await locate(t).catch(()=>{});
  const old=banner(t);
  if(file)await db.execute('INSERT OR REPLACE INTO banners VALUES(?,?,?)',[t.source,t.locator,file]);
  else await db.execute('DELETE FROM banners WHERE source=? AND locator=?',[t.source,t.locator]);

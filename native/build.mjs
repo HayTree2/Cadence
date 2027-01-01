@@ -38,6 +38,17 @@ if (!existsSync(libraries)) {
     run('lib', [`/OUT:${libraries}`, ...files(objects, '.obj')]);
 }
 
+// Keep Opus separate so existing libraries.lib caches remain usable.
+const opus = join(third, 'opus'), opusLib = join(out, 'opus-1.4.lib');
+const opusSources = files(opus, '.c');
+if (!existsSync(opusLib) || [...opusSources, ...files(opus, '.h')].some(f => statSync(f).mtimeMs > statSync(opusLib).mtimeMs)) {
+    const objects = join(out, 'opus');
+    mkdirSync(objects, {recursive: true});
+    run('cl', [...common.filter(a => !a.startsWith('/std')), '/w', '/DOPUS_BUILD', '/DUSE_ALLOCA', '/DHAVE_LRINT', '/DHAVE_LRINTF', '/DPACKAGE_VERSION=\\"1.4\\"',
+        ...['include', 'celt', 'silk', 'silk/float', 'src'].flatMap(f => include(join(opus, f))), `/Fo${objects}\\`, ...opusSources]);
+    run('lib', [`/OUT:${opusLib}`, ...opusSources.map(f => join(objects, f.split(/[\\/]/).pop().replace('.c', '.obj')))]);
+}
+
 // What the program carries inside: the screens, the database's changes and the bridge to the page.
 const config = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')), updater = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.windows.conf.json'), 'utf8')).plugins.updater;
 const keys = Object.fromEntries((existsSync(join(root, 'src-tauri/lastfm.keys')) ? readFileSync(join(root, 'src-tauri/lastfm.keys'), 'utf8') : '').replace(/^\ufeff/, '').split('\n').filter(l => l.includes('=')).map(l => [l.slice(0, l.indexOf('=')).trim().toUpperCase(), l.slice(l.indexOf('=') + 1).trim()]));
@@ -83,6 +94,6 @@ const sources = files(join(native, 'src'), '.cpp').filter(f => !test || !f.endsW
 if (test) sources.push(join(native, 'tests/tests.cpp'));
 run('cl', [...common, '/GL', '/W4', '/WX', '/I' + out, '/I' + join(native, 'src'), ...include(third), ...tagdirs, `/Fo${objects}\\`, ...sources]);
 run('link', [`/OUT:${name}`, `/SUBSYSTEM:${test ? 'CONSOLE' : 'WINDOWS'}`, '/LTCG', '/OPT:REF', '/OPT:ICF', '/WX', '/MANIFEST:NO', ...sources.map(f => join(objects, f.split(/[\\/]/).pop().replace('.cpp', '.obj'))), join(out, 'app.res'), libraries, ...(test ? [] : [join(third, 'webview2/WebView2LoaderStatic.lib')]),
-    '/DELAYLOAD:mfplat.dll', '/DELAYLOAD:mfreadwrite.dll', ...'delayimp mfplat mfreadwrite mfuuid propsys windowscodecs winhttp bcrypt crypt32 shlwapi shell32 ole32 oleaut32 user32 gdi32 advapi32 dwmapi version'.split(' ').map(l => l + '.lib')]);
+    opusLib, '/DELAYLOAD:mfplat.dll', '/DELAYLOAD:mfreadwrite.dll', ...'delayimp mfplat mfreadwrite mfuuid propsys windowscodecs winhttp bcrypt crypt32 shlwapi shell32 ole32 oleaut32 user32 gdi32 advapi32 dwmapi version'.split(' ').map(l => l + '.lib')]);
 console.log(name, statSync(name).size, 'bytes');
 if (test) process.exit(spawnSync(name, {stdio: 'inherit', cwd: root}).status ?? 1);

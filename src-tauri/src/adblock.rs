@@ -8,7 +8,6 @@
 #![cfg(windows)]
 
 use tauri::WebviewWindow;
-use windows_core::{Interface, Result, HSTRING, PWSTR};
 use webview2_com::{
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment, ICoreWebView2WebResourceRequestedEventArgs, ICoreWebView2_22,
@@ -16,6 +15,7 @@ use webview2_com::{
     },
     WebResourceRequestedEventHandler,
 };
+use windows_core::{Interface, Result, HSTRING, PWSTR};
 
 /// Narrow on purpose: only YouTube's ad hosts and the endpoints its player polls
 /// for ads, so ordinary requests (API search, thumbnails, the app itself) pass.
@@ -85,7 +85,11 @@ unsafe fn handle(
     let origin = request
         .Headers()
         .ok()
-        .and_then(|headers| headers.GetHeader(&HSTRING::from("Origin"), &mut origin).ok())
+        .and_then(|headers| {
+            headers
+                .GetHeader(&HSTRING::from("Origin"), &mut origin)
+                .ok()
+        })
         .map(|_| take(origin))
         .filter(|o| !o.is_empty() && o != "null")
         .unwrap_or_else(|| "*".into());
@@ -120,10 +124,8 @@ pub fn install(window: &WebviewWindow) {
                     .is_ok()
             });
             if !added {
-                let _ = core.AddWebResourceRequestedFilter(
-                    &pattern,
-                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-                );
+                let _ = core
+                    .AddWebResourceRequestedFilter(&pattern, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
             }
         }
         let mut token = 0i64;

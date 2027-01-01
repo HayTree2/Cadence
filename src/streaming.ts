@@ -3,16 +3,16 @@
 // refresh token. SoundCloud and Deezer read public profiles; Apple Music and YouTube Music read a
 // shared playlist or album link. Every song then joins Cadence as a YouTube track, so playback
 // keeps its ad-free, cache-backed engine.
+import {ownFiles,songKey} from './owned';
 import {invoke} from '@tauri-apps/api/core';
-import {addTo,create,getSetting,put,setting} from './library';
-import {best,type Offer,type Wanted} from './importer';
-import {parseLink,video} from './youtube';
+import {getSetting,setting} from './library';
+import type {Loaded,Wanted} from './importer';
+import {parseLink} from './youtube';
 
 export type ProviderId='ytmusic'|'soundcloud'|'spotify'|'apple'|'deezer';
 export type Account={name:string,detail?:string,image?:string,id?:string};
 export type Entry={key:string,title:string,subtitle?:string,image?:string,count?:number};
-export type Song=Wanted&{id?:string,album?:string,cover?:string};
-export type Loaded={title:string,cover?:string,songs:Song[]};
+type Song=Loaded['songs'][number];
 
 const UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 type Answer={status:number,body:string};
@@ -28,7 +28,7 @@ function failure(what:string,answer:Answer){
  }catch{}
  return Error(detail?`${what}: ${detail}`:`${what} (${answer.status})`);
 }
-async function getJson<T>(url:string,what:string,headers:Record<string,string>={}):Promise<T>{
+export async function getJson<T>(url:string,what:string,headers:Record<string,string>={}):Promise<T>{
  const answer=await request(url,{headers:{Accept:'application/json','User-Agent':UA,...headers}});
  if(answer.status<200||answer.status>=300)throw failure(what,answer);
  try{return JSON.parse(answer.body) as T}catch{throw Error(`${what} sent an answer Cadence could not read.`)}
@@ -202,8 +202,6 @@ export async function spotifySongs(entry:Entry):Promise<Loaded>{
   if(!rows.length||offset>=(page?.totalCount??0))break;
  }
  if(!songs.length)throw Error(`Spotify has no songs in "${entry.title}".`);
- // Spotify returns saved songs newest first; the list makes more sense in the order they were saved.
- if(liked)songs.reverse();
  return {title:entry.title,cover:entry.image||songs.find(s=>s.cover)?.cover||'',songs};
 }
 
@@ -416,7 +414,7 @@ export async function ytmusicLink(input:string):Promise<Loaded>{
  return {title:found.title||'YouTube Music playlist',cover:`https://i.ytimg.com/vi/${videos[0].id}/hqdefault.jpg`,songs:videos.map(v=>({id:v.id,title:v.title,artist:v.artist||'YouTube',duration:v.duration||0}))};
 }
 
-// ---- lists and importing ------------------------------------------------------------
+// ---- lists ------------------------------------------------------------
 
 export async function entriesFor(provider:ProviderId):Promise<Entry[]>{
  if(provider==='spotify')return spotifyEntries();
@@ -431,33 +429,4 @@ export async function songsFor(provider:ProviderId,entry:Entry):Promise<Loaded>{
  if(provider==='soundcloud')return soundcloudSongs(entry);
  if(provider==='deezer')return deezerSongs(entry);
  throw Error('Nothing to read there.');
-}
-
-export type Step={playlist?:number,tracks:ReturnType<typeof video>[],done:number,all:number,found:number};
-/** Saves one list into Cadence. Songs with a known YouTube id go in as they are; the rest are
- * looked for on YouTube four at a time, as the link importer does, and saved as they are found. */
-export async function importLoaded(loaded:Loaded,step:(state:Step)=>Promise<void>,stopped:()=>boolean){
- const songs=loaded.songs.filter(s=>s.title.trim());
- const total=songs.length;
- let playlist=0,found=0,done=0;
- await step({tracks:[],done:0,all:total,found:0});
- for(let from=0;from<total&&!stopped();from+=4){
-  const part=songs.slice(from,from+4);
-  const got=await Promise.allSettled(part.map(async want=>{
-   if(want.id)return video(want.id,want.title,want.artist||'YouTube',want.duration||0);
-   const {videos}=await invoke<{videos:Offer[]}>('youtube',{query:`${want.artist} ${want.title}`.trim(),playlist:false});
-   const match=best(want,videos);
-   return match&&video(match.id,want.title,want.artist||match.artist,match.duration||want.duration);
-  }));
-  const failed=got.find((g):g is PromiseRejectedResult=>g.status==='rejected');
-  if(!from&&failed&&got.every(g=>g.status==='rejected'))throw failed.reason;
-  const kept=got.flatMap(g=>g.status==='fulfilled'&&g.value?[g.value]:[]);
-  if(kept.length){
-   playlist||=await create(loaded.title||'Imported playlist',loaded.cover||'');
-   for(const track of kept)await addTo(playlist,(await put(track)).id);
-  }
-  found+=kept.length;done+=part.length;
-  await step({playlist,tracks:kept,done,all:total,found});
- }
- return {playlist,found,missed:done-found,done,all:total};
 }

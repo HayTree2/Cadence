@@ -1,5 +1,5 @@
 <script lang="ts">
- import { Play,Pause,Shuffle,Repeat,Repeat1,SkipForward,SkipBack,Volume2,VolumeX,Heart,ListMusic,Maximize2,Minimize2,SlidersHorizontal,AudioWaveform,MicVocal,Music2,ChevronDown,Youtube } from '@lucide/svelte';
+ import { Play,Pause,Shuffle,Repeat,Repeat1,SkipForward,SkipBack,Volume2,VolumeX,Heart,ListMusic,Maximize2,Minimize2,Music2,ChevronDown,Youtube } from '@lucide/svelte';
  import { art,broken,largeArt,time,type Track } from './library';
  import type {Playback} from './playback.svelte';
  import {look,imageURL} from './look.svelte';
@@ -9,6 +9,9 @@
  import Visualizer from './Visualizer.svelte';
  import Slider from './Slider.svelte';
  import Scene from './Scene.svelte';
+ import More from './More.svelte';
+ import {book} from './places.svelte';
+ import {sleep,setSleep} from './sleep.svelte';
  import {banner} from './media.svelte';
  import {altered} from './sound.svelte';
  import {invoke} from '@tauri-apps/api/core';
@@ -34,6 +37,12 @@
  function toggleVisual(){visual=!visual;if(visual){lyrics.open=direct=focus=false;p.expanded=false}}
  function flip(){if(visual)visual=false;else if(video)p.expanded=!p.expanded;else focus=!focus}
  $effect(()=>{if(desktop)void loadLyrics().catch(()=>{})});
+ // A sleep timer with a time stops the music when it runs out, whatever is playing then.
+ $effect(()=>{
+  if(typeof sleep.choice!=='number')return;
+  const timer=setInterval(()=>{if(Date.now()<sleep.until)return;setSleep(null);if(p.playing)p.toggle()},1000);
+  return ()=>clearInterval(timer);
+ });
  // Behind the song screen: the wallpaper if there is one, otherwise the song's own picture.
  let wall=$derived(imageURL(look.image)||(track&&art(track))||'');
  let movie=$derived(banner(track)||look.video);
@@ -106,12 +115,14 @@
   {#if track}<button class={['icon',{accent:track.liked}]} title={track.liked?'Unlike':'Like song'} onclick={()=>track&&like(track)}><Heart size={18} fill={track.liked?'currentColor':'none'}/></button>{/if}
  </div>
  <div class="transport">
-  <div class="controls">
-   <button class={['icon',{enabled:p.shuffle}]} aria-pressed={p.shuffle} title="Shuffle" onclick={()=>p.setShuffle()}><Shuffle size={18}/></button>
+  <div class={['controls',{book:book.on}]}>
+   <button class={['icon','mode',{enabled:p.shuffle}]} aria-pressed={p.shuffle} title="Shuffle" onclick={()=>p.setShuffle()}><Shuffle size={18}/></button>
    <button class="icon skip" title="Previous" onclick={()=>p.previous()}><SkipBack size={18} fill="currentColor"/></button>
+   {#if book.on}<button class="icon jump" title="Back 1 minute" onclick={()=>p.seek(p.position-60)}>−1m</button><button class="icon jump" title="Back 10 seconds" onclick={()=>p.seek(p.position-10)}>−10s</button>{/if}
    <button class={['play',{live:p.playing}]} title={p.playing?'Pause':'Play'} onclick={toggle}>{#if p.playing}<Pause size={20} fill="currentColor"/>{:else}<Play size={20} fill="currentColor"/>{/if}</button>
+   {#if book.on}<button class="icon jump" title="Forward 10 seconds" onclick={()=>p.seek(p.position+10)}>+10s</button><button class="icon jump" title="Forward 1 minute" onclick={()=>p.seek(p.position+60)}>+1m</button>{/if}
    <button class="icon skip" title="Next" onclick={()=>p.next()}><SkipForward size={18} fill="currentColor"/></button>
-   <button class={['icon',{enabled:p.repeat>0}]} title={['Repeat off','Repeat all','Repeat one'][p.repeat]} onclick={()=>p.cycleRepeat()}>{#if p.repeat===2}<Repeat1 size={18}/>{:else}<Repeat size={18}/>{/if}</button>
+   <button class={['icon','mode',{enabled:p.repeat>0}]} title={['Repeat off','Repeat all','Repeat one'][p.repeat]} onclick={()=>p.cycleRepeat()}>{#if p.repeat===2}<Repeat1 size={18}/>{:else}<Repeat size={18}/>{/if}</button>
   </div>
   <div class="timeline"><span>{time(pos)}</span>
    <span class="seek">
@@ -121,9 +132,7 @@
   </div>
  </div>
  <div class="utilities">
-  {#if desktop}<button class={['icon',{enabled:reading}]} aria-pressed={reading} title="Lyrics" disabled={!track} onclick={toggleLyrics}><MicVocal size={18}/></button>{/if}
-  {#if engine}<button class={['icon',{enabled:visual}]} aria-pressed={visual} title="Visualizer" disabled={!track} onclick={toggleVisual}><AudioWaveform size={18}/></button>{/if}
-  <button class="icon" title="Sound and effects" onclick={showEqualizer}><SlidersHorizontal size={18}/></button>
+  <More player={p} {reading} {visual} has={!!track} lyrics={toggleLyrics} visualizer={toggleVisual} equalizer={showEqualizer}/>
   <button class={['icon',{enabled:queue}]} title="Queue" onclick={()=>{visual=focus=false;showQueue()}}><ListMusic size={18}/></button>
   <button class="icon volume" title={p.volume?'Mute':'Unmute'} onclick={()=>p.mute()}>{#if p.volume}<Volume2 size={18}/>{:else}<VolumeX size={18}/>{/if}</button>
   <Slider label="Volume" max={1} step={.01} value={p.volume} move={v=>p.setVolume(v)}/>

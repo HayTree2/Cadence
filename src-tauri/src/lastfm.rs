@@ -26,7 +26,9 @@ fn signature(params: &BTreeMap<String, String>, secret: &str) -> String {
 
 /// Errors are "session" (sign in again), "retry" (keep for later) or Last.fm's own message.
 fn call(method: &str, mut params: BTreeMap<String, String>) -> Result<serde_json::Value, String> {
-    let (key, secret) = KEY.zip(SECRET).ok_or("Last.fm is not set up in this build")?;
+    let (key, secret) = KEY
+        .zip(SECRET)
+        .ok_or("Last.fm is not set up in this build")?;
     #[allow(deprecated)] // ring, as for audio downloads
     let _ = rustls::crypto::ring::default_provider().install_default();
     params.insert("method".into(), method.into());
@@ -55,7 +57,9 @@ fn call(method: &str, mut params: BTreeMap<String, String>) -> Result<serde_json
 async fn background<T: Send + 'static>(
     job: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(job).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -68,12 +72,18 @@ pub fn lastfm_ready() -> bool {
 pub async fn lastfm_start(app: AppHandle) -> Result<String, String> {
     let token = background(|| {
         let body = call("auth.getToken", BTreeMap::new())?;
-        body["token"].as_str().map(str::to_owned).ok_or_else(|| "retry".into())
+        body["token"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "retry".into())
     })
     .await?;
     let key = KEY.unwrap_or_default();
     app.opener()
-        .open_url(format!("https://www.last.fm/api/auth/?api_key={key}&token={token}"), None::<&str>)
+        .open_url(
+            format!("https://www.last.fm/api/auth/?api_key={key}&token={token}"),
+            None::<&str>,
+        )
         .map_err(|e| e.to_string())?;
     Ok(token)
 }
@@ -111,7 +121,15 @@ pub async fn lastfm_send(session: String, now: bool, plays: Vec<Play>) -> Result
                 params.insert(format!("timestamp{at}"), p.timestamp.to_string());
             }
         }
-        call(if now { "track.updateNowPlaying" } else { "track.scrobble" }, params).map(|_| ())
+        call(
+            if now {
+                "track.updateNowPlaying"
+            } else {
+                "track.scrobble"
+            },
+            params,
+        )
+        .map(|_| ())
     })
     .await
 }
@@ -123,6 +141,9 @@ mod tests {
     #[test]
     fn signs_parameters_in_name_order() {
         let params = BTreeMap::from([("b".into(), "2".into()), ("a".into(), "1".into())]);
-        assert_eq!(signature(&params, "s"), format!("{:x}", md5::compute("a1b2s")));
+        assert_eq!(
+            signature(&params, "s"),
+            format!("{:x}", md5::compute("a1b2s"))
+        );
     }
 }

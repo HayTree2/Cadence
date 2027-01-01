@@ -1,17 +1,17 @@
-// Shows the playing song on the listener's Discord profile, unless switched off in Settings.
+// Shows the playing song on the listener's Discord profile, when switched on in Settings.
 import {invoke} from '@tauri-apps/api/core';
 import {engine,getSetting,setting} from './library';
 import type {Track} from './library';
 import type {Playback} from './playback.svelte';
-import {best,words,type Offer} from './importer';
+import {best,unfound,words,type Offer} from './importer';
 import {names} from './scrobbler.svelte';
 import {tempo} from './sound.svelte';
 
 // Cadence's own application at discord.com/developers. The number is public; its name is what profiles show.
-const APP='1588237961936240755',HOME='https://github.com/HayTree2/Cadence',LOGO='https://raw.githubusercontent.com/HayTree2/Cadence/HEAD/src-tauri/icons/icon.png';
-export const discord=$state({ready:engine,on:false,shown:false,note:''});
+const APP='1587975141311381636',HOME='https://github.com/HayTree2/Cadence',LOGO='https://raw.githubusercontent.com/HayTree2/Cadence/HEAD/src-tauri/icons/icon.png';
+export const discord=$state({ready:engine||navigator.userAgent.includes('Linux')&&!navigator.userAgent.includes('Android'),on:false,shown:false,note:''});
 export async function loadDiscord(){
- if(discord.ready)discord.on=await getSetting('discord')!=='off';
+ if(discord.ready)discord.on=await getSetting('discord')==='on';
 }
 export async function setDiscord(on:boolean){
  discord.on=on;discord.note='';await setting('discord',on?'on':'off');
@@ -38,7 +38,7 @@ function search(what:string){
 async function card(t:Track,position:number,duration:number){
  const begun=Math.round(Date.now()-position/tempo()*1000);
  const song=await names(t),title=song?.track||t.title,artist=song?.artist||'',found=song&&await cover(title,artist,duration);
- const album=song?.album||found?.album||'',link=t.source==='youtube'?`https://www.youtube.com/watch?v=${t.locator}`:search(`${artist} ${title}`.trim());
+ const album=song?.album||found?.album||'',link=t.source==='youtube'&&!unfound(t)?`https://www.youtube.com/watch?v=${t.locator}`:search(`${artist} ${title}`.trim());
  const picture=found?.id||(t.source==='youtube'?t.art:'');
  return {
   // Listening, with the song itself as the short text under the listener's name.

@@ -35,7 +35,11 @@ thread_local!(static GLIDE: Cell<Option<Glide>> = const { Cell::new(None) });
 /// Moves `at` towards `goal`, the same distance over time at any refresh rate.
 fn ease(at: f64, goal: f64, seconds: f64) -> f64 {
     let next = goal + (at - goal) * (-seconds / LAG).exp();
-    if (next - goal).abs() < 0.5 { goal } else { next }
+    if (next - goal).abs() < 0.5 {
+        goal
+    } else {
+        next
+    }
 }
 
 pub fn install(window: &WebviewWindow) {
@@ -62,20 +66,31 @@ unsafe fn mouse() -> (f64, f64) {
 
 /// Off when Windows is told to skip animations or to drag only an outline.
 unsafe fn wanted() -> bool {
-    [SPI_GETCLIENTAREAANIMATION, SPI_GETDRAGFULLWINDOWS].into_iter().all(|setting| {
-        let mut on = 1i32;
-        let _ = SystemParametersInfoW(setting, 0, Some(&mut on as *mut _ as _), Default::default());
-        on != 0
-    })
+    [SPI_GETCLIENTAREAANIMATION, SPI_GETDRAGFULLWINDOWS]
+        .into_iter()
+        .all(|setting| {
+            let mut on = 1i32;
+            let _ =
+                SystemParametersInfoW(setting, 0, Some(&mut on as *mut _ as _), Default::default());
+            on != 0
+        })
 }
 
-unsafe extern "system" fn handle(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+unsafe extern "system" fn handle(
+    hwnd: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
     match message {
         WM_ENTERSIZEMOVE => GLIDE.set(None),
         WM_MOVING => {
             let asked = &mut *(l.0 as *mut RECT);
             let now = corner(hwnd);
-            let resized = asked.right - asked.left != now.right - now.left || asked.bottom - asked.top != now.bottom - now.top;
+            let resized = asked.right - asked.left != now.right - now.left
+                || asked.bottom - asked.top != now.bottom - now.top;
             if resized {
                 // Leaving a maximized or snapped place: let Windows restore the size first.
                 GLIDE.set(None);
@@ -111,7 +126,10 @@ unsafe extern "system" fn handle(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM,
             // On a screen with another scale the window changes size, and so does the grip on it.
             if let Some(mut glide) = GLIDE.get() {
                 let dpi = (w.0 & 0xffff) as f64;
-                glide.grab = (glide.grab.0 * dpi / glide.dpi, glide.grab.1 * dpi / glide.dpi);
+                glide.grab = (
+                    glide.grab.0 * dpi / glide.dpi,
+                    glide.grab.1 * dpi / glide.dpi,
+                );
                 glide.dpi = dpi;
                 GLIDE.set(Some(glide));
             }
@@ -128,7 +146,9 @@ unsafe extern "system" fn handle(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM,
 }
 
 unsafe fn step(hwnd: HWND) -> bool {
-    let Some(mut glide) = GLIDE.get() else { return false };
+    let Some(mut glide) = GLIDE.get() else {
+        return false;
+    };
     let now = corner(hwnd);
     if (now.left, now.top) != glide.put {
         // Snapped, maximized or cancelled with Esc: that place wins.
@@ -144,13 +164,24 @@ unsafe fn step(hwnd: HWND) -> bool {
     }
     let seconds = glide.then.elapsed().as_secs_f64();
     glide.then = Instant::now();
-    glide.at = (ease(glide.at.0, glide.goal.0, seconds), ease(glide.at.1, glide.goal.1, seconds));
+    glide.at = (
+        ease(glide.at.0, glide.goal.0, seconds),
+        ease(glide.at.1, glide.goal.1, seconds),
+    );
     glide.put = (glide.at.0.round() as i32, glide.at.1.round() as i32);
     let done = !glide.held && glide.at == glide.goal;
     // Saved before the move, because moving sends messages back into `handle`.
     GLIDE.set(if done { None } else { Some(glide) });
     if glide.put != (now.left, now.top) {
-        let _ = SetWindowPos(hwnd, None, glide.put.0, glide.put.1, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            glide.put.0,
+            glide.put.1,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
     !done
 }
@@ -172,7 +203,10 @@ mod tests {
         }
         assert_eq!(at, 300.0);
         // Two short frames cover the same ground as one long one.
-        let (one, two) = (ease(0.0, 300.0, 0.02), ease(ease(0.0, 300.0, 0.01), 300.0, 0.01));
+        let (one, two) = (
+            ease(0.0, 300.0, 0.02),
+            ease(ease(0.0, 300.0, 0.01), 300.0, 0.01),
+        );
         assert!((one - two).abs() < 1e-6);
     }
 }
