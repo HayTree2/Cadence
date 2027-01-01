@@ -570,3 +570,5 @@ dialog .chip,dialog .tonal{background:var(--high)}
 }
 /* The whole song panel follows the same slider as the bar at its top. */
 :root[data-image] main,:root[data-image][data-scheme=light] main{background:color-mix(in srgb,var(--stage) var(--head-alpha),transparent)}
+/* See-through thins each bar by itself, so the one sheet behind them gives way. */
+:root[data-clear] #app::after{display:none}

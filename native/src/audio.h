@@ -3,6 +3,7 @@
 #include "common.h"
 #include <array>
 #include <atomic>
+#include <complex>
 #include <memory>
 
 struct Source {
@@ -35,3 +36,9 @@ float level_gain(Source &song);
 /// What is heard right now, for the visualizer.
 std::array<uint8_t, 64> spectrum();
 std::array<uint8_t, 64> bands_of(const std::array<float, 2048> &sound, double rate);
+/// The same for cava's bars: `bars` for the left speaker, then as many for the right one, before its scaling.
+std::vector<int> cava(size_t bars);
+/// `both` holds the left speaker in its real part and the right one in the other.
+std::vector<int> cava_bands(const std::vector<std::complex<float>> &both, size_t bars, double rate);
+/// How many frames that takes.
+size_t cava_reach(double rate);

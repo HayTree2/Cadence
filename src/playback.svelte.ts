@@ -6,15 +6,15 @@ import { loadAPI } from './youtube';
 import {locate} from './importer';
 import {untrack} from 'svelte';
 import {attachWebAudio,detachWebAudio,resumeWebAudio} from './webaudio';
-import {altered,effects,mixing,tempo} from './sound.svelte';
+import {effects,mixing,tempo} from './sound.svelte';
 
 type AudioAction='load'|'pause'|'play'|'stop'|'seek'|'state'|'volume';
 type Status={position:number,ended:boolean,paused:boolean,transcoding?:boolean};
 type Stream={url:string,title:string,artist:string,duration:number};
 const native=(action:AudioAction,value?:number,id?:number,path?:string,fade=0)=>invoke<Status>('audio',{action,id:id??null,value:value??null,path:path??null,fade});
-// Windows has WebView2 request interception (src-tauri/src/adblock.rs), so the video view
-// uses the official embed there. Everywhere else (Linux, Android, browser preview) it
-// plays a muted yt-dlp video stream in step with the audio instead, which has no ads.
+// The sound always stays with Cadence's own player, so nothing about it changes when the video is
+// opened: a muted video stream runs in step with it. Only a song that player does not have uses the
+// official embed, on Windows, where its requests are filtered (native/src, src-tauri/src/adblock.rs).
 const embedPlayer=!desktop||/Windows/i.test(navigator.userAgent);
 // Native builds play a cached YouTube song through rodio, the same way local files
 // are played. This also avoids WebView audio interruptions when Android is backgrounded.
@@ -37,7 +37,8 @@ export class Playback {
  /** The file the native player is reading. */
  file=$state('');
  transcoding=$state(false);
- readonly embed=embedPlayer;
+ /** Whether YouTube's own player is what runs. */
+ official=$state(false);
  videoHost!:HTMLDivElement;
  private _expanded=$state(false);
  private original:number[]=[];
@@ -59,7 +60,7 @@ export class Playback {
  private prefetching=new Set<string>();
  private work=Promise.resolve();
  constructor(private notify:(message:string)=>void, private refresh:()=>void){}
- // The expanded view is the only place the official YouTube player runs (for video).
+ // The expanded view shows the song's video.
  // Audio normally streams straight from yt-dlp, which never serves ads. Setting this
  // mounts or removes the embed so it isn't even loaded while the dock is closed.
  get expanded(){return this._expanded}
@@ -400,11 +401,11 @@ export class Playback {
  }
  private dropVid(){
   const el=this.vid;this.vid=undefined;if(!el)return;
-  el.onloadedmetadata=el.onerror=null;el.pause();el.removeAttribute('src');try{el.load()}catch{}
+  el.onloadedmetadata=el.onseeked=el.onerror=null;el.pause();el.removeAttribute('src');try{el.load()}catch{}
   el.remove();
  }
  private killVideo(){
-  clearInterval(this.poll);const yt=this.yt;this.yt=undefined;
+  clearInterval(this.poll);const yt=this.yt;this.yt=undefined;this.official=false;
   if(yt){try{yt.destroy()}catch{}}
   this.dropVid();
   this.videoHost?.replaceChildren();
@@ -422,21 +423,26 @@ export class Playback {
    }catch(e){if(token===this.session){this.playing=false;this.notify(String(e))}}finally{pending=false}
   },320);
  }
- // Keeps the muted picture within a fraction of a second of whatever is playing: the
+ // Keeps the muted picture in step with whatever is playing: the
  // <audio> element when there is one, otherwise the native player's position.
  private syncVideo(){
   const el=this.vid;if(!el)return;
   const a=this.media;
   const t=a?a.currentTime:this.position, paused=a?a.paused:!this.playing;
-  if(!paused&&el.paused)void el.play().catch(()=>{});
-  else if(paused&&!el.paused)el.pause();
-  if(el.readyState>=1&&Math.abs(el.currentTime-t)>.4){try{el.currentTime=t}catch{}}
+  // Pausing during a jump can make the browser forget the jump. Some pictures end before their sound
+  // does; the last frame stays then.
+  if(el.readyState<1||el.seeking||t>el.duration-.5)return;
+  // Loading takes a moment, so a jump goes a second ahead, where the picture waits for the sound.
+  // Smaller gaps close by themselves at a slightly different speed.
+  const gap=t-el.currentTime,lead=paused?0:tempo(),jump=Math.abs(gap)>lead+.4,hold=paused||jump||gap<-.16;
+  if(!hold&&el.paused)void el.play().catch(()=>{});
+  else if(hold&&!el.paused)el.pause();
+  if(jump){try{el.currentTime=t+lead}catch{}}else if(!hold)el.playbackRate=tempo()*(1+gap);
  }
- // Opens the video view on platforms without the embed: Windows uses the official
- // player behind the ad blocker, everything else syncs a video-only stream to the audio.
+ // Shows the song's video: a picture in step with the audio, or the official player if there is no audio.
  private startVideo(t:Track,token:number){
   if(this.yt||this.vid)return;
-  if(embedPlayer&&!(altered()&&this.nativeLoaded))void this.mountVideo(t,token,this.position).catch(e=>this.notify(String(e)));
+  if(embedPlayer&&!this.nativeLoaded)void this.mountVideo(t,token,this.position).catch(e=>this.notify(String(e)));
   else void this.mountSync(t,token).catch(e=>this.notify(String(e)));
  }
  private async mountSync(t:Track,token:number,fresh=false){
@@ -452,7 +458,8 @@ export class Playback {
   if(token!==this.session||!this._expanded||this.current!==t||!this.videoHost||this.yt||this.vid)return;
   this.videoHost.replaceChildren();
   const el=document.createElement('video');el.muted=true;el.playsInline=true;el.preload='auto';el.src=info.url;el.className='syncvideo';el.defaultPlaybackRate=el.playbackRate=tempo();
-  el.onloadedmetadata=()=>{const at=this.media?this.media.currentTime:this.position;if(Number.isFinite(el.duration)&&at>0&&at<el.duration-.5)el.currentTime=at};
+  el.onloadedmetadata=el.onseeked=()=>this.syncVideo();
+  el.onloadeddata=()=>el.classList.add('seen');
   el.onerror=()=>{
    if(token!==this.session||this.vid!==el)return;
    this.dropVid();
@@ -461,7 +468,6 @@ export class Playback {
    void this.mountVideo(t,token,this.position).catch(e=>this.notify(String(e)));
   };
   this.vid=el;this.videoHost.append(el);
-  if(this.playing)void el.play().catch(()=>{});
  }
  // Called when the expanded view opens.
  private showVideo(){
@@ -531,7 +537,7 @@ export class Playback {
    },onAutoplayBlocked:()=>{if(live()){this.playing=false;this.notify('Click the video to start it.')}},
    onError:({data})=>{if(live()){this.playing=false;this.loaded=false;this.notify(`YouTube cannot embed this video (${data}).`)}}
   }});
-  this.yt=player;
+  this.yt=player;this.official=true;
  }
  private finish(blend=0){
   if(sleep.choice==='song'){setSleep(null);this.rest();return}
@@ -584,8 +590,8 @@ export class Playback {
   this.revision++;resumeWebAudio();
   if(!this.loaded&&t){const token=this.session;this.enqueue(async()=>{if(token!==this.session)return;if(!this.loaded)await this.attach(t,token);else if(this.media)this.media.currentTime=this.position});return}
   if(this.yt)this.yt.seekTo(s,true);
-  else if(this.media){this.media.currentTime=s;if(this.vid){try{this.vid.currentTime=s}catch{}}}
-  else{this.enqueue(async()=>{await native('seek',s)});if(this.vid){try{this.vid.currentTime=s}catch{}}}
+  else if(this.media){this.media.currentTime=s;this.syncVideo()}
+  else{this.enqueue(async()=>{await native('seek',s)});this.syncVideo()}
  }
  setVolume(v:number){
   this.volume=v;

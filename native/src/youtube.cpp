@@ -105,17 +105,17 @@ static std::shared_ptr<std::mutex> flight(const std::string &key) {
     return one;
 }
 
-/// yt-dlp prints the requested fields first (duration, title, artist) and the address last.
+/// yt-dlp prints the requested fields first (duration, title, artist) and the address last, once for
+/// every format asked for. A second address is the picture's.
 json parse_stream(const std::string &printed) {
     std::vector<std::string> fields;
-    std::string url;
+    std::string url, picture;
     for (auto &line : split(printed, '\n')) {
         const auto value = trim(line);
         if (value.starts_with("https://") || value.starts_with("http://")) {
-            url = value;
-            break;
-        }
-        if (!value.empty()) fields.push_back(value);
+            if (url.empty()) url = value;
+            else picture = value;
+        } else if (!value.empty() && url.empty()) fields.push_back(value);
     }
     if (url.empty()) throw Fail("yt-dlp returned no media stream");
     auto known = [](const std::string &s) { return s == "NA" ? std::string() : s; };
@@ -126,7 +126,9 @@ json parse_stream(const std::string &printed) {
         artist = known(fields.back());
     }
     const double length = fields.empty() ? 0 : strtod(fields[0].c_str(), nullptr);
-    return {{"url", url}, {"title", title}, {"artist", artist}, {"duration", (uint64_t)std::llround(std::max(0., length))}};
+    json made{{"url", url}, {"title", title}, {"artist", artist}, {"duration", (uint64_t)std::llround(std::max(0., length))}};
+    if (!picture.empty()) made["picture"] = picture;
+    return made;
 }
 
 static json resolve(const std::string &id, const std::string &format) {
@@ -164,15 +166,23 @@ static json stream(const std::string &kind, const std::string &id, const std::st
     std::lock_guard waiting(*gate);
     if (!fresh)
         if (auto found = look(); !found.is_null()) return found;
-    const json made = resolve(id, format);
+    json made = resolve(id, format), picture;
+    if (made.contains("picture")) {
+        picture = made;
+        picture["url"] = made["picture"];
+        picture.erase("picture");
+        made.erase("picture");
+    }
     std::lock_guard held(lock);
     known[key] = made;
+    if (!picture.is_null()) known["v:" + id] = picture;
     if (still_valid(made)) {
         const json old = json::parse(read_file(file), nullptr, false);
         json all = json::object();
         if (old.is_object())
             for (auto &[name, value] : old.items()) if (still_valid(value)) all[name] = value;
         all[key] = made;
+        if (!picture.is_null()) all["v:" + id] = picture;
         const fs::path part = local() / "streams.json.tmp";
         std::error_code none;
         if (write_file(part, all.dump(-1, ' ', false, json::error_handler_t::replace))) fs::rename(part, file, none);
@@ -180,14 +190,18 @@ static json stream(const std::string &kind, const std::string &id, const std::st
     return made;
 }
 
+// Larger than this the screen of the song never shows it.
+static const std::string VIDEO = "bv*[height<=1080][ext=mp4][protocol=https]/bv*[ext=mp4][protocol=https]/bv*[protocol=https]/bv*";
+
 json youtube_audio(const std::string &id, bool fresh) {
     if (!video_id(id)) throw Fail("Invalid video id");
     // AAC first: it plays everywhere, and some of YouTube's servers refuse open-ended requests for others.
-    return stream("a", id, "bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[protocol=https]/bestaudio/best", fresh);
+    // The picture is asked for along with it, which takes no longer, so that the video opens quickly.
+    return stream("a", id, "bestaudio[ext=m4a][protocol=https]/bestaudio[ext=m4a]/bestaudio[protocol=https]/bestaudio/best," + VIDEO, fresh);
 }
 json youtube_video(const std::string &id, bool fresh) {
     if (!video_id(id)) throw Fail("Invalid video id");
-    return stream("v", id, "bv*[ext=mp4][protocol=https]/bv*[protocol=https]/bv*", fresh);
+    return stream("v", id, VIDEO, fresh);
 }
 
 // ---- downloaded audio ------------------------------------------------------------
