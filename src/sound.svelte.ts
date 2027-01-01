@@ -55,6 +55,12 @@ export async function setEffects(next:Partial<Effects>){
 export async function setReading(rate:number){if(reading.rate!==rate){reading.rate=rate;await apply()}}
 export async function setFade(seconds:number){mixing.fade=seconds;await setting('fade',String(seconds))}
 export async function setEven(on:boolean){mixing.even=on;await invoke('even_loudness',{on});await setting('even',on?'on':'off')}
-export async function setQuality(limit:number){
- quality.limit=limit;if(isTauri())await invoke('audio_quality',{limit});await setting('quality',String(limit));
+// A slider sends many values a second; the newest one is used twice a second.
+let later:Promise<void>|undefined;
+export function setQuality(limit:number){
+ quality.limit=limit;
+ return later??=new Promise(done=>setTimeout(done,500)).then(async()=>{
+  later=undefined;const newest=quality.limit;
+  if(isTauri())await invoke('audio_quality',{limit:newest});await setting('quality',String(newest));
+ });
 }

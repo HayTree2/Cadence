@@ -1,12 +1,12 @@
 import type {Track} from './library';
 import type {Card} from './browse';
-import {getJson} from './streaming';
+import {getJson,type Sighting} from './streaming';
 
 export type AppleCard={
  collectionId?:number,collectionName?:string,artistId?:number,artistName?:string,
  primaryGenreName?:string,artworkUrl100?:string
 };
-export type AppleSong=AppleCard & {kind?:string,trackId?:number,trackName?:string,trackTimeMillis?:number};
+export type AppleSong=AppleCard & {kind?:string,trackId?:number,trackName?:string,trackTimeMillis?:number,trackViewUrl?:string};
 
 export const appleArtwork=(url='')=>url.replace('100x100bb','600x600bb');
 export function appleTrack(song:AppleSong):Omit<Track,'id'|'liked'>|undefined{
@@ -25,7 +25,8 @@ async function results(path:string,params:Record<string,string>){
 }
 const search=(term:string,entity:string)=>results('search',{term,media:'music',entity,limit:'25'});
 const songs=(rows:AppleSong[])=>rows.map(appleTrack).filter(t=>t!==undefined);
-export const appleSongs=async(query:string)=>songs(await search(query,'song'));
+export const appleSearch=async(query:string):Promise<Sighting[]>=>(await search(query,'song')).flatMap(s=>s.trackName&&s.trackViewUrl
+ ?[{title:s.trackName,artist:s.artistName||'Apple Music',duration:Math.round((s.trackTimeMillis||0)/1000),album:s.collectionName||'',cover:appleArtwork(s.artworkUrl100),url:s.trackViewUrl}]:[]);
 export const appleAlbumSongs=async(id:string)=>songs(await results('lookup',{id,entity:'song',limit:'200'}));
 export async function appleArtistSongs(id:string,term:string){
  const rows=await results('search',{term,media:'music',entity:'song',attribute:'artistTerm',limit:'50'});

@@ -3,7 +3,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { byId, db, one, setting, getSetting, desktop, engine, type Track } from './library';
 import {isDownloaded} from './downloads.svelte';
 import { loadAPI } from './youtube';
-import {locate} from './importer';
+import {locate,others,type Offer} from './importer';
+import {fromSoundcloud} from './everywhere';
+import {soundcloudReady} from './streaming';
 import {untrack} from 'svelte';
 import {attachWebAudio,detachWebAudio,resumeWebAudio} from './webaudio';
 import {effects,mixing,tempo} from './sound.svelte';
@@ -59,6 +61,12 @@ export class Playback {
  private blend=0;
  private prefetching=new Set<string>();
  private work=Promise.resolve();
+ // Another upload of the song that plays in its place, when its own video may not.
+ private stand?:Offer;
+ private uploads?:Offer[];
+ private tried=new Set<string>();
+ // While YouTube turns this connection away nothing is fetched ahead: every question prolongs it.
+ private refused=0;
  constructor(private notify:(message:string)=>void, private refresh:()=>void){}
  // The expanded view shows the song's video.
  // Audio normally streams straight from yt-dlp, which never serves ads. Setting this
@@ -70,9 +78,10 @@ export class Playback {
   if(value)this.showVideo();else this.hideVideo();
  }
  async init(first?:Track){
-  // The downloaded-audio cache only lives for one run of the page: free it on every
-  // load/reload (the Rust side also wipes it at process start and on exit).
+  // The Windows engine gets ready for the first song here. The Rust one frees its audio cache,
+  // which only lives for one run of the page.
   await invoke('reset_audio_cache').catch(()=>{});
+  if(engine)void soundcloudReady();
   const v=await getSetting('volume'); if(v!=null)this.volume=Number(v);
   this.repeat=Number(await getSetting('repeat')||0);this.shuffle=await getSetting('shuffle')==='true';
   this.current=first;this.duration=first?.duration||0;
@@ -133,13 +142,15 @@ export class Playback {
  private async prefetchIds(ids:number[]){
   let done=0;
   for(const id of ids){
-   if(done>=3)break;
+   if(done>=3||!engine&&Date.now()<this.refused)break;
    const t=await byId(id).catch(()=>undefined);if(!t||t.source!=='youtube'||isDownloaded(t))continue;
    done++;
    const key=t.locator;if(this.prefetching.has(key))continue;
    this.prefetching.add(key);
-   void locate(t).then(async found=>{if(!found)return;await invoke('youtube_audio',{id:t.locator,fresh:false});await invoke('youtube_cached_audio',{id:t.locator})})
-    .catch(()=>{this.prefetching.delete(key)});
+   // One after another, so that a song that is clicked meanwhile does not have to share.
+   try{const there=await locate(t).catch(e=>{if(engine)return false;throw e});if(engine&&(!there||Date.now()<this.refused)){if(!await invoke('download_file',{media:`youtube:${t.locator}`}).catch(()=>null))await fromSoundcloud(t)}
+    else if(there){await invoke('youtube_audio',{id:t.locator,fresh:false});await invoke(engine?'youtube_cached_file':'youtube_cached_audio',{id:t.locator})}}
+   catch(e){this.prefetching.delete(key);if(String(e).includes('refusing')){this.refused=Date.now()+6e5;if(engine)await fromSoundcloud(t).catch(()=>{})}}
   }
  }
  // A search result that has just been saved takes its library id everywhere it is queued.
@@ -198,7 +209,7 @@ export class Playback {
  reset(){this.release();this.current=undefined;this.order=this.original=[];this.index=0;this.duration=0}
  select(i:number,blend=0){
   const id=this.order[i];if(id==null)return;
-  this.release(blend);this.index=i;const token=this.session;
+  this.release(blend);this.index=i;const token=this.session;this.stand=this.uploads=undefined;this.tried.clear();
   this.enqueue(async()=>{
    if(token!==this.session)return;
    const t=await byId(id); if(token!==this.session)return;
@@ -242,22 +253,26 @@ export class Playback {
  // with a plain <audio> element as fallback. No YouTube player, no ads. Stream URLs expire,
  // so one failed load is re-resolved (fresh) and resumes where it left off. If resolution
  // itself fails, fall back to the official embed so the track can still play.
- private async youtubeAudio(t:Track,token:number,fresh=false,resume=0,attempt=0){
-  const located=await locate(t).catch(e=>{if(token===this.session)this.settle();throw e});
+ private async youtubeAudio(t:Track,token:number,fresh=false,resume=0,attempt=0):Promise<void>{
+  let lost:unknown;const located=await locate(t).catch(e=>{lost=e;return false});
   if(token!==this.session)return;
-  if(!located){
-   this.settle();this.notify(`"${t.title}" was not found on YouTube.`);
+  // SoundCloud often has a song that YouTube does not have, or does not give out now.
+  let sought=false;const instead=()=>{sought=true;const long=t.duration;return engine?fromSoundcloud(t).then(s=>{if(s&&token===this.session&&!long)this.duration=s.duration;return s?.path??null}).catch(e=>{console.warn(`[sc] ${String(e).slice(0,140)}`);return null}):null};
+  const spare=located?null:await instead();if(token!==this.session)return;
+  if(!located&&!spare){
+   this.settle();if(lost)throw lost;this.notify(`"${t.title}" was not found on YouTube.`);
    if(this.index+1<this.order.length)this.next();else this.playing=false;
    return;
   }
-  const started=performance.now();
+  const started=performance.now(),id=this.stand?.id??t.locator;
+  if(this.stand?.duration)this.duration=this.stand.duration;
   if(desktop){
-   const local=await invoke<string|null>('download_file',{media:`youtube:${t.locator}`}).catch(()=>null);
+   const local=spare??await invoke<string|null>('download_file',{media:`youtube:${id}`}).catch(()=>null)??(Date.now()<this.refused?await instead():null);
    if(token!==this.session)return;
    if(local){
     try{
-     await native('load',this.volume,undefined,local,this.blend);if(token!==this.session)return;
-     this.blend=0;this.nativeLoaded=true;this.loaded=true;this.file=local;
+     const status=await native('load',this.volume,undefined,local,this.blend);if(token!==this.session)return;
+     this.blend=0;this.nativeLoaded=true;this.loaded=true;this.file=local;this.transcoding=!!status.transcoding;
      resume=this.wanted||resume;this.wanted=0;
      if(resume>0)await native('seek',resume);
      if(token!==this.session)return;
@@ -270,7 +285,7 @@ export class Playback {
     }catch(e){
      if(token!==this.session)return;
      if(this.nativeLoaded){
-      this.nativeLoaded=false;this.loaded=false;this.file='';
+      this.nativeLoaded=false;this.loaded=false;this.file='';this.transcoding=false;
       await native('stop').catch(()=>{});
       if(token!==this.session)return;
      }
@@ -279,10 +294,17 @@ export class Playback {
    }
   }
   let info:Stream;
-  try{info=await invoke<Stream>('youtube_audio',{id:t.locator,fresh})}
+  try{info=await invoke<Stream>('youtube_audio',{id,fresh})}
   catch(e){
    if(token!==this.session)return;
    console.warn(`[yt] ${t.locator} resolve failed after ${Math.round(performance.now()-started)} ms: ${String(e)}`);
+   // Any other answer means that YouTube does talk to this connection.
+   // A song fetched ahead may have been refused meanwhile, so that alone does not mean it was looked for.
+   const known=sought;
+   this.refused=String(e).includes('refusing')?Date.now()+6e5:0;
+   const found=known?null:await instead();if(token!==this.session)return;
+   // It is on disk now, and is found there.
+   if(found)return this.youtubeAudio(t,token,fresh,resume,attempt);
    this.settle();
    // Resolution failed: keep the track playable through the official embed, hidden
    // in the dock exactly like before. Opening the view later reveals it running.
@@ -290,15 +312,22 @@ export class Playback {
    void this.mountVideo(t,token,this.position,true).catch(err=>this.notify(String(err)));
    return;
   }
+  this.refused=0;
   const resolved=performance.now();
   if(token!==this.session)return;
-  this.adopt(t,info.title,info.artist,info.duration);if(t.duration>0)this.duration=t.duration;
+  if(!this.stand){this.adopt(t,info.title,info.artist,info.duration);if(t.duration>0)this.duration=t.duration}
   if(nativeYouTube){
    // Play the session's downloaded file through the native player. If the cache
    // or the player fails, fall through to the WebView <audio> path below.
    let path:string|undefined;
-   try{path=await invoke<string>('youtube_cached_file',{id:t.locator})}
-   catch(e){console.warn(`[yt] ${t.locator} session cache unavailable, streaming instead: ${String(e).slice(0,140)}`)}
+   try{path=await invoke<string>('youtube_cached_file',{id})}
+   catch(e){
+    console.warn(`[yt] ${t.locator} session cache unavailable: ${String(e).slice(0,140)}`);
+    if(token!==this.session)return;
+    // The page's own player has no pitch, reverb or bitrate, so SoundCloud's copy comes before it.
+    const found=sought||attempt>1?null:await instead();if(token!==this.session)return;
+    if(found)return this.youtubeAudio(t,token,fresh,resume,attempt+1);
+   }
    if(token!==this.session)return;
    if(path){
     try{
@@ -330,7 +359,7 @@ export class Playback {
   // played as a blob. Falls back to streaming the resolved URL if the download fails.
   let src=info.url,cached=false;
   try{
-   const bytes=await invoke<ArrayBuffer>('youtube_cached_audio',{id:t.locator});
+   const bytes=await invoke<ArrayBuffer>('youtube_cached_audio',{id});
    if(token!==this.session)return;
    src=URL.createObjectURL(new Blob([bytes],{type:'audio/mp4'}));cached=true;
   }catch(e){console.warn(`[yt] ${t.locator} session cache unavailable, streaming instead: ${String(e).slice(0,140)}`)}
@@ -357,7 +386,7 @@ export class Playback {
    // A googlevideo URL is occasionally rejected by its edge node (403, which WebView
    // reports as a format error); a fresh resolve usually lands on a playable one.
    if(attempt<2){void this.youtubeAudio(t,token,true,this.position,attempt+1).catch(e=>{if(token===this.session){this.playing=false;this.loaded=false;this.notify(String(e))}});return}
-   this.playing=false;this.loaded=false;this.notify('YouTube audio could not be loaded');
+   void this.another(t,token);
   };
   this.loaded=true;
   if(this.wanted){audio.currentTime=resume=this.wanted;this.wanted=0}
@@ -385,13 +414,31 @@ export class Playback {
    if(!this.playing||audio.currentTime>.05){console.warn(`[yt] ${t.locator} no sound ${second?'after retry':'yet'}: ${diag}`);return}
    console.warn(`[yt] ${t.locator} stalled at 0:00: ${diag}`);
    if(!second){if(audio.paused){resumeWebAudio();void audio.play().catch(()=>{})}this.watchStall(t,token,audio,fresh,attempt,true);return}
-   if(attempt>=2){this.playing=false;this.loaded=false;this.notify('YouTube audio could not start.');return}
+   if(attempt>=2){void this.another(t,token);return}
    void this.youtubeAudio(t,token,true,this.position,attempt+1).catch(e=>{if(token===this.session){this.playing=false;this.loaded=false;this.notify(String(e))}});
   },7000);
  }
+ // This upload cannot be played here, so the next best one of the same song takes over.
+ private async another(t:Track,token:number){
+  this.tried.add(this.stand?.id??t.locator);
+  if(Date.now()<this.refused){
+   this.killVideo();this.playing=this.loaded=false;
+   this.notify(`YouTube is refusing your connection right now, and ${engine?`SoundCloud does not have "${t.title}"`:`"${t.title}" cannot start`}. Try again in a few minutes.`);return;
+  }
+  const found=this.uploads??=await others(t).catch(()=>undefined);
+  if(token!==this.session)return;
+  this.killVideo();this.dropMedia();this.stand=found?.find(o=>!this.tried.has(o.id));
+  if(this.stand){
+   this.notify(`This upload of "${t.title}" is blocked. Playing another one.`);
+   void this.youtubeAudio(t,token).catch(e=>{if(token===this.session){this.playing=this.loaded=false;this.notify(String(e))}});return;
+  }
+  this.playing=this.loaded=false;this.notify(`"${t.title}" could not be played. ${found?'YouTube blocks every upload of it here.':'Check your connection.'}`);
+  if(found&&this.index+1<this.order.length)this.next();
+ }
  // The embed reports an ad's duration while it runs, which never matches the track.
  private isAd(yt:YT.Player,t:Track){
-  try{const d=yt.getDuration();return !!(t.duration>2&&d>0&&Math.abs(d-t.duration)>2)}catch{return false}
+  const {duration}=this.stand??t;
+  try{const d=yt.getDuration();return !!(duration>2&&d>0&&Math.abs(d-duration)>2)}catch{return false}
  }
  // Position of the embedded video, or null when it is showing an ad (so the audio
  // position is kept instead of jumping to the ad's clock).
@@ -446,10 +493,14 @@ export class Playback {
   else void this.mountSync(t,token).catch(e=>this.notify(String(e)));
  }
  private async mountSync(t:Track,token:number,fresh=false){
+  // Its picture would be refused as well.
+  if(Date.now()<this.refused)return;
   let info:Stream;
-  try{info=await invoke<Stream>('youtube_video',{id:t.locator,fresh})}
+  try{info=await invoke<Stream>('youtube_video',{id:this.stand?.id??t.locator,fresh})}
   catch(e){
    if(token!==this.session||!this._expanded||this.current!==t||this.yt||this.vid)return;
+   // The official player would be refused as well, and the sound with it.
+   if(String(e).includes('refusing')){this.refused=Date.now()+6e5;this.notify('YouTube is refusing your connection right now, so there is no video. The song plays on.');return}
    // No separate picture: show the official embed instead (may carry its ads).
    this.media?.pause();
    void this.mountVideo(t,token,this.position).catch(err=>this.notify(String(err)));
@@ -512,8 +563,8 @@ export class Playback {
   this.revision++;
   if(this.nativeLoaded)this.enqueue(async()=>{await native('pause')});
   this.videoHost.replaceChildren();const slot=document.createElement('div');this.videoHost.append(slot);
-  let player:YT.Player;const live=()=>this.yt===player&&token===this.session;
-  player=new YT.Player(slot,{width:'100%',height:'100%',videoId:t.locator,playerVars:{origin:location.origin,playsinline:1,autoplay:1,controls:own?1:0,disablekb:own?0:1,fs:0,iv_load_policy:3,rel:0,start:Math.floor(start)},events:{
+  let player:YT.Player,begun=!wasPlaying;const live=()=>this.yt===player&&token===this.session;
+  player=new YT.Player(slot,{width:'100%',height:'100%',videoId:this.stand?.id??t.locator,playerVars:{origin:location.origin,playsinline:1,autoplay:1,controls:own?1:0,disablekb:own?0:1,fs:0,iv_load_policy:3,rel:0,start:Math.floor(start)},events:{
    onReady:({target})=>{
     if(!live())return;
     this.loaded=true;target.setVolume(this.volume*100);
@@ -530,14 +581,16 @@ export class Playback {
     // An ad finishing is not the song finishing.
     if(data===YT.PlayerState.ENDED){if(!this.isAd(target,t))this.finish();return}
     this.playing=data===YT.PlayerState.PLAYING||data===YT.PlayerState.BUFFERING;
+    if(data===YT.PlayerState.PLAYING||data===YT.PlayerState.PAUSED)begun=true;
     if(data===YT.PlayerState.PLAYING)(target as unknown as {unloadModule?:(name:string)=>void}).unloadModule?.('captions');
-    if(data===YT.PlayerState.PLAYING&&!this.isAd(target,t)){
+    if(data===YT.PlayerState.PLAYING&&!this.stand&&!this.isAd(target,t)){
      const meta=target.getVideoData();if(meta?.title)this.adopt(t,meta.title,meta.author||t.artist,target.getDuration());
     }
-   },onAutoplayBlocked:()=>{if(live()){this.playing=false;this.notify('Click the video to start it.')}},
-   onError:({data})=>{if(live()){this.playing=false;this.loaded=false;this.notify(`YouTube cannot embed this video (${data}).`)}}
+   },onAutoplayBlocked:()=>{if(live()){begun=true;this.playing=false;this.notify('Click the video to start it.')}},
+   onError:({data})=>{if(!live())return;begun=true;console.warn(`[yt] ${this.stand?.id??t.locator} embed refused (${data})`);void this.another(t,token)}
   }});
   this.yt=player;this.official=true;
+  window.setTimeout(()=>{if(!begun&&live())void this.another(t,token)},12000);
  }
  private finish(blend=0){
   if(sleep.choice==='song'){setSleep(null);this.rest();return}

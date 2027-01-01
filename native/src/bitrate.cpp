@@ -75,6 +75,8 @@ struct Reencoded : Source {
         have = 0;
         if (const int want = kbps; want != set) {
             if (opus_encoder_ctl(encoder.get(), OPUS_SET_BITRATE(want * 1000)) != OPUS_OK) throw Fail("Could not set Opus bitrate");
+            // Opus hides what it leaves out so well that 120 and 364 kbps sound the same. Fewer high tones make it plain.
+            opus_encoder_ctl(encoder.get(), OPUS_SET_MAX_BANDWIDTH(want <= 128 ? OPUS_BANDWIDTH_WIDEBAND : want <= 192 ? OPUS_BANDWIDTH_SUPERWIDEBAND : OPUS_BANDWIDTH_FULLBAND));
             set = want;
         }
         unsigned char packet[1275];

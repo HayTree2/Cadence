@@ -107,13 +107,18 @@ json downloads_list() {
     return out;
 }
 
+/// The file to play without asking YouTube: the offline download, or else the copy kept from an earlier play.
 json download_file(const std::string &media) {
     validate_media(media);
+    const auto kept = [&] {
+        const fs::path file = media.starts_with("youtube:") ? youtube_kept_file(media.substr(8)) : fs::path();
+        return file.empty() ? json() : json(narrow(file));
+    };
     const json rows = json::parse(select("SELECT video FROM downloads WHERE media=?", json::array({media})));
     const std::string video = text(at(rows, size_t(0)), "video");
-    if (video.empty()) return json();
+    if (video.empty()) return kept();
     const fs::path file = download_path(video);
     if (present(file)) return json(narrow(file));
     execute("DELETE FROM downloads WHERE media=?", json::array({media}));
-    return json();
+    return kept();
 }

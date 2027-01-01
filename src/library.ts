@@ -14,9 +14,11 @@ export type Filter={page:string,text:string,source:string,sort:string,found?:num
 // Covers that would not load, offline or blocked, show the note instead until the connection is back.
 export const broken=new SvelteSet<string>();
 addEventListener('online',()=>broken.clear());
-export function art(t:Track){return broken.has(t.art)?'':t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art): t.art}
+// A picture of your own: inside the library, or a file Cadence keeps. Its address is of no use to anyone else.
+export const mine=(picture:string)=>/^(data:|https?:\/\/asset\.localhost\/)/.test(picture);
+export function art(t:Track){return broken.has(t.art)?'':t.art && t.source==='local' && desktop && !mine(t.art) ? convertFileSrc(t.art): t.art}
 // The scanner saves a large copy of each local cover next to the small one.
-export function largeArt(t:Track){return t.art && t.source==='local' && desktop && !t.art.startsWith('data:') ? convertFileSrc(t.art.replace(/\.jpg$/,'-full.jpg')): t.art}
+export function largeArt(t:Track){return t.art && t.source==='local' && desktop && !mine(t.art) ? convertFileSrc(t.art.replace(/\.jpg$/,'-full.jpg')): t.art}
 // Like YouTube: 4:05, and from an hour up 3:00:05.
 export function time(s:number){s=Math.max(0,Math.floor(s||0));const two=(n:number)=>String(n).padStart(2,'0'),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}:${two(m)}:${two(s%60)}`:`${m}:${two(s%60)}`}
 export let db:Pick<Database,'select'|'execute'>;

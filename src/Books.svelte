@@ -41,7 +41,7 @@
  async function pace(rate:number){await setReading(rate);await keepSpeed(now(),rate)}
 </script>
 {#if shown&&p.current}
- <h3><BookOpen size={14}/>Audiobook mode<input type="checkbox" role="switch" aria-label="Audiobook mode for this file" checked={book.on} onchange={e=>void toggle(e.currentTarget.checked)}/></h3>
+ <label class="switch"><BookOpen size={18}/><span><strong>Audiobook mode</strong><small>Keeps your place, speed and bookmarks.</small></span><input type="checkbox" role="switch" aria-label="Audiobook mode for this file" checked={book.on} onchange={e=>void toggle(e.currentTarget.checked)}/></label>
  {#if book.on}
   <div class="skips">{#each skips as [by,name] (by)}<button type="button" title="{by<0?'Back':'Forward'} {name}" onclick={()=>go(p.position+by)}>{#if by<0}<Rewind size={16}/>{:else}<FastForward size={16}/>{/if}{name}</button>{/each}</div>
   <div class="speeds" role="group" aria-label="Reading speed">{#each speeds as rate (rate)}<button type="button" aria-pressed={reading.rate===rate} onclick={()=>void pace(rate)}>{rate}×</button>{/each}</div>
@@ -49,12 +49,14 @@
   {#each book.marks as mark (mark.id)}
    <div class="mark"><button type="button" onclick={()=>go(mark.at)}>{time(mark.at)}</button><button type="button" title="Remove bookmark" onclick={()=>void removeMark(now(),mark.id)}><X size={14}/></button></div>
   {/each}
- {:else}<p>Keeps your place in this file, with skip buttons, its own speed and bookmarks.</p>{/if}
+ {/if}
 {/if}
 <style>
- h3{display:flex;align-items:center;gap:8px;margin:8px 0;padding:8px 12px 0;border-top:1px solid rgb(248 246 247 / .14);font-size:12px;font-weight:600}
- input{margin-left:auto;width:18px;height:18px;accent-color:var(--accent);cursor:pointer}
- p{padding:0 12px 4px;font-size:12px;opacity:.7}
+ /* The menu is dark in both themes, so the switch takes its colours from there. */
+ label.switch{--text:var(--on-art);--soft:rgb(248 246 247 / .7);--rail:rgb(248 246 247 / .3);gap:12px;margin-top:8px;padding:12px;border-top:1px solid rgb(248 246 247 / .14);font-size:14px}
+ label span{flex:1;min-width:0}
+ label small{font-size:12px}
+ label :global(svg){flex:none}
  .skips{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:4px}
  .skips button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:44px;border-radius:var(--r-l);background:rgb(248 246 247 / .08);font-size:11px}
  .speeds{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:4px}

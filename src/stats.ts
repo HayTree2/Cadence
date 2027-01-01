@@ -1,4 +1,4 @@
-// Listening history for Wrapped and the Home page's weekly favourites. It stays in this device's library database and is never sent anywhere.
+// Listening history for Wrapped and the Home page's weekly favourites. It stays in this device's library database. Only the names of a few artists leave it, for the Home page's picks (shelves.ts).
 import {db,query,art,type Track} from './library';
 import {credit,billing,artists as knownArtists,plain} from './credit';
 import type {Playback} from './playback.svelte';

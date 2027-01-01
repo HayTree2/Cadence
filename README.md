@@ -50,7 +50,7 @@ The packages need at least the C library version of the system they are built on
 
 ## Release an update
 
-This builds and publishes Windows and Linux. It needs the private updater signing key in `~/.tauri/cadence-updater.key`, a signed-in GitHub CLI and Ubuntu in WSL. Android APKs are built with `tools\android-release.ps1` and uploaded to the same release.
+This builds and publishes Windows and Linux. It needs the private updater signing key in `~/.tauri/cadence-updater.key`, a signed-in GitHub CLI, Ubuntu in WSL, Rust, and Visual Studio 2022 with C++ for the Windows engine. Android APKs are built with `tools\android-release.ps1` and uploaded to the same release.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version 1.3.0 -Notes "What changed"

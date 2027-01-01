@@ -1,11 +1,15 @@
 // Reads songs from files and plays them on the default sound device.
 #include "audio.h"
+#include <audioclient.h>
+#include <audioclientactivationparams.h>
+#include <mmdeviceapi.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <propvarutil.h>
 #include <shlwapi.h>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 #include <algorithm>
 #include <cmath>
 #include <mutex>
@@ -14,7 +18,7 @@
 #include "stb_vorbis.c"
 #include "miniaudio.h"
 
-using Microsoft::WRL::ComPtr;
+using Microsoft::WRL::ComPtr, Microsoft::WRL::RuntimeClass, Microsoft::WRL::RuntimeClassFlags, Microsoft::WRL::ClassicCom, Microsoft::WRL::FtmBase;
 
 namespace {
 /// MP3, FLAC, OGG and WAV.
@@ -415,6 +419,8 @@ struct Player {
     std::atomic<size_t> written{0};
     std::atomic<unsigned> rate{48000};
     std::atomic<float> volume{1};
+    /// Whether there is a song here, and not in the page's own player.
+    std::atomic<bool> loaded{false};
 
     static void sound(ma_device *device, void *out, const void *, ma_uint32 frames) {
         auto &self = *static_cast<Player *>(device->pUserData);
@@ -426,11 +432,14 @@ struct Player {
             if (self.now) self.now->add(to, frames, width);
             if (!self.gone) self.gone = !self.before->add(to, frames, width);
         }
-        size_t at = self.written;
-        for (ma_uint32 i = 0; i < frames; i++) self.recent[at++ % self.recent.size()].store({to[i * width], to[i * width + width - 1]}, std::memory_order_relaxed);
-        self.written = at;
+        if (self.loaded) self.remember(to, frames, width, 1);
         const float volume = self.volume;
         for (size_t i = 0; i < (size_t)frames * width; i++) to[i] *= volume;
+    }
+    void remember(const float *from, size_t frames, unsigned width, float gain) {
+        size_t at = written;
+        for (size_t i = 0; i < frames; i++) recent[at++ % recent.size()].store({from[i * width] * gain, from[i * width + width - 1] * gain}, std::memory_order_relaxed);
+        written = at;
     }
     std::vector<std::complex<float>> last(size_t frames) const {
         std::vector<std::complex<float>> out(frames);
@@ -467,7 +476,7 @@ struct Player {
         if (onlyFinished && !gone) return;
         gone = true;
         fading = std::move(before);
-        if (clear) old = std::move(now);
+        if (clear) old = std::move(now), loaded = false;
     }
 };
 // Never destroyed: at exit the sound thread may still be inside it.
@@ -540,6 +549,8 @@ json play(const std::string &action, const fs::path &file, double value, double 
             player.gone = false;
         }
         player.now = std::move(next);
+        player.rate = player.device->sampleRate;
+        player.loaded = true;
         player.paused = false;
     }
     if (!player.now) throw Fail("No audio loaded");
@@ -564,7 +575,86 @@ void even_loudness(bool on) {
     player.now->wanted = gain;
 }
 
+static std::atomic<unsigned> page_process{0};
+void page_sound(unsigned process) { page_process = process; }
+
+/// Opens the sound that the page makes, and nobody else's.
+static ComPtr<IAudioClient> own_sound() {
+    struct Ready : RuntimeClass<RuntimeClassFlags<ClassicCom>, FtmBase, IActivateAudioInterfaceCompletionHandler> {
+        HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        ~Ready() { CloseHandle(done); }
+        HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation *) override { return SetEvent(done), S_OK; }
+    };
+    AUDIOCLIENT_ACTIVATION_PARAMS wanted{};
+    wanted.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
+    wanted.ProcessLoopbackParams = {page_process, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE};
+    PROPVARIANT about{};
+    about.vt = VT_BLOB;
+    about.blob = {sizeof wanted, (BYTE *)&wanted};
+    const auto ready = Microsoft::WRL::Make<Ready>();
+    ComPtr<IActivateAudioInterfaceAsyncOperation> asking;
+    need(ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof(IAudioClient), &about, ready.Get(), &asking));
+    WaitForSingleObject(ready->done, 5000);
+    HRESULT result = E_FAIL;
+    ComPtr<IUnknown> made;
+    need(asking->GetActivateResult(&result, &made));
+    need(result);
+    ComPtr<IAudioClient> client;
+    need(made.As(&client));
+    WAVEFORMATEX format{WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 48000 * 8, 8, 32, 0};
+    need(client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2000000, 0, &format, nullptr));
+    return client;
+}
+
+/// A song in the page's own player (YouTube's, when a song cannot be downloaded) never comes through here. While
+/// the visualizer asks and no song is loaded, it is shown what the page plays. Nothing of that is kept.
+static void listen() {
+    static std::atomic<uint64_t> asked{0};
+    static std::atomic<bool> listening{false};
+    asked = GetTickCount64();
+    if (player.loaded || listening.exchange(true)) return;
+    std::thread([] {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const auto needed = [] { return !player.loaded && GetTickCount64() - asked < 1000; };
+        try {
+            const auto client = own_sound();
+            ComPtr<IAudioCaptureClient> capture;
+            need(client->GetService(IID_PPV_ARGS(&capture)));
+            need(client->Start());
+            // The page's volume is already in the sound, so a soft one is brought up.
+            float peak = .01f;
+            auto heard = GetTickCount64();
+            const std::vector<float> none(4800);
+            while (needed()) {
+                Sleep(8);
+                BYTE *data;
+                UINT32 frames;
+                DWORD flags;
+                while (!player.loaded && capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr) == S_OK) {
+                    const auto sound = (const float *)data;
+                    const bool silent = flags & AUDCLNT_BUFFERFLAGS_SILENT;
+                    peak = std::max(peak * std::exp(-(float)frames / 48000 / 4), .01f);
+                    for (size_t i = 0; !silent && i < (size_t)frames * 2; i++) peak = std::max(peak, std::abs(sound[i]));
+                    player.rate = 48000;
+                    player.remember(sound, frames, 2, silent ? 0 : .7f / peak);
+                    capture->ReleaseBuffer(frames);
+                    heard = GetTickCount64();
+                }
+                // Nothing may be sent at all while nothing plays.
+                if (!player.loaded && GetTickCount64() - heard > 150) player.remember(none.data(), none.size() / 2, 2, 0);
+            }
+            client->Stop();
+        } catch (const Fail &) {
+            // Windows before 2004 cannot do this: the picture stays still, as it did.
+            while (needed()) Sleep(50);
+        }
+        if (SUCCEEDED(com)) CoUninitialize();
+        listening = false;
+    }).detach();
+}
+
 std::array<uint8_t, 64> spectrum() {
+    listen();
     std::array<float, 2048> sound;
     const auto both = player.last(sound.size());
     for (size_t i = 0; i < sound.size(); i++) sound[i] = (both[i].real() + both[i].imag()) / 2;
@@ -572,6 +662,7 @@ std::array<uint8_t, 64> spectrum() {
 }
 
 std::vector<int> cava(size_t bars) {
+    listen();
     const double rate = player.rate;
     return cava_bands(player.last(cava_reach(rate)), std::clamp<size_t>(bars, 1, 256), rate);
 }

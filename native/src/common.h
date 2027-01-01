@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -38,7 +39,13 @@ fs::path local();
 std::string read_file(const fs::path &file);
 bool write_file(const fs::path &file, std::string_view data);
 
+/// Starts a program. Calling what comes back gives it its input, waits for it and returns what it wrote.
+/// Dropping that instead ends its input, and with it the program. `errors`, when given, receives its stderr.
+std::function<std::string(const std::string &input)> start(const fs::path &program, const std::vector<std::string> &args, std::string *errors = nullptr);
 std::string run(const fs::path &program, const std::vector<std::string> &args);
+/// A program that ran to the end: what it printed, or everything it wrote on error.
+struct Completed { bool ok = false; std::string output, errors; };
+Completed capture(const fs::path &program, const std::vector<std::string> &args);
 void open_in_browser(const std::string &url);
 
 std::string digest(const wchar_t *kind, std::string_view data);
@@ -53,12 +60,15 @@ struct Request {
     int seconds = 15;
     /// Told of every part as it arrives; the answer's body then stays empty.
     std::function<void(std::string_view)> each;
+    std::shared_ptr<void> keep;
 };
 struct Response {
     int status = 0;
     uint64_t length = 0;
     std::string body;
 };
+/// Requests that share one of these, in `keep`, also share their connections. For many small ones in a row.
+std::shared_ptr<void> connections();
 Response fetch(const Request &request);
 
 /// Sends an event to the page. Set by the window; without one, nothing listens.

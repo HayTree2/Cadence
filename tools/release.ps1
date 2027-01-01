@@ -16,19 +16,24 @@ foreach ($edit in @(@('src-tauri\tauri.conf.json', '("version":")[^"]+(")'), @('
     [IO.File]::WriteAllText($path, ([regex]$edit[1]).Replace($text, "`${1}$Version`${2}", 1), $utf8)
 }
 
-# Keep this PC's user folder out of the public binary.
-# The encoded form, because the project path contains spaces.
-$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$HOME=~$([char]0x1f)--remap-path-prefix=$root=cadence"
 $env:TAURI_SIGNING_PRIVATE_KEY = [IO.File]::ReadAllText($key)
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
 # A test setting that unlocks Wrapped early must never reach a published build.
 $env:VITE_WRAPPED_TEST = $null
-npm run tauri -- build --bundles nsis
+npm run build
 if ($LASTEXITCODE) { throw 'Build failed' }
+# Windows gets the C++ engine (native/). Tauri only packs and signs it, and looks for it where its own would be.
+node native/build.mjs
+if ($LASTEXITCODE) { throw 'Build failed' }
+$program = Join-Path $root 'src-tauri\target\release\cadence.exe'
+New-Item -ItemType Directory -Force (Split-Path $program) | Out-Null
+Copy-Item (Join-Path $root 'native\build\Cadence.exe') $program -Force
+npm run tauri -- bundle --bundles nsis
+if ($LASTEXITCODE) { throw 'Packing failed' }
 
 $name = "Cadence_${Version}_x64-setup.exe"
 $installer = Join-Path $root "src-tauri\target\release\bundle\nsis\$name"
-$bytes = [IO.File]::ReadAllBytes((Join-Path $root 'src-tauri\target\release\cadence.exe'))
+$bytes = [IO.File]::ReadAllBytes($program)
 foreach ($encoding in [Text.Encoding]::ASCII, [Text.Encoding]::Unicode) {
     if ($encoding.GetString($bytes).IndexOf($env:USERNAME, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
         throw "The program contains the Windows user name, so it was not published."

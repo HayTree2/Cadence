@@ -2,16 +2,21 @@
  import {tick,type Snippet} from 'svelte';
  import {enter} from './motion';
  import {phone} from './gestures';
- import {Heart, Clock3, Ellipsis, Play, Pause, Music2, Youtube, Download, Square, SquareCheck, GripVertical} from '@lucide/svelte';
+ import {Globe, Heart, Clock3, Ellipsis, Play, Pause, Music2, Youtube, Download, Square, SquareCheck, GripVertical} from '@lucide/svelte';
  import {isDownloaded} from './downloads.svelte';
  import {art, broken, time, one, query, selection, listed, type Track, type Filter} from './library';
  import type {Playback} from './playback.svelte';
+ import {marks,names,places,platforms} from './links.svelte';
  let {player, filter, version, scroll, height, count=$bindable(0), total=$bindable(0), play, like, menu, notify, selecting=false, chosen=new Set<number>(), pick=()=>{}, arranging=false, reorder=()=>{}, start} : {
   player:Playback; filter:Filter; version:number; scroll:number; height:number; count:number;
   total?:number;play:(index:number)=>void;like:(track:Track)=>void;menu:(event:MouseEvent,track:Track)=>void;notify:(message:string)=>void;
   selecting?:boolean;chosen?:Set<number>;pick?:(id:number)=>void;
   arranging?:boolean;reorder?:(from:number,to:number)=>void;start?:Snippet;
  }=$props();
+ // A mouse that rests on a song is about to play it, so it is fetched already.
+ let rest=0;
+ const near=(e:PointerEvent,t:Track)=>{clearTimeout(rest);if(e.pointerType==='mouse'&&e.type==='pointerenter')rest=window.setTimeout(()=>player.warm([t.id]),300)};
+ $effect(()=>()=>clearTimeout(rest));
  const rowHeight=$derived(phone.current?60:48);
  let container:HTMLDivElement, headings:HTMLDivElement, space:HTMLDivElement;
  let rows=$state.raw<Track[]>([]), offset=$state(0), top=$state(0),ready=$state(false);
@@ -76,17 +81,19 @@
   {const n=$derived(offset+i)}
   {const active=$derived(player.current?.id===track.id && (filter.page!=='queue'||player.index===n))}
   {const live=$derived(active&&player.playing)}
+  {const there=$derived(places(track))}
+  {const on=$derived(platforms.filter(p=>there.links[p]))}
   <div role="row" tabindex="-1" aria-rowindex={n+2} class={['columns song',{active:active,odd:n%2,chosen:selecting&&chosen.has(track.id),arranging,dragged:drag?.from===n}]} onpointerdown={(e)=>grab(e,n)} aria-selected={selecting?chosen.has(track.id):undefined} onclickcapture={(e)=>{if(arranging){e.preventDefault();e.stopPropagation()}else if(selecting){e.preventDefault();e.stopPropagation();pick(track.id)}}} style:top={`${n*rowHeight}px`} style:height={`${rowHeight}px`} oncontextmenu={(e)=>{e.preventDefault();menu(e,track)}}>
    <span role="cell" class="idx">{#if arranging}<GripVertical size={17}/>{:else if selecting}<button title={'Select '+track.title}>{#if chosen.has(track.id)}<SquareCheck size={18}/>{:else}<Square size={18}/>{/if}</button>{:else}<button title={(live?'Pause ':'Play ')+track.title} onclick={()=>live?player.toggle():play(n)}>
     {#if active}<span class={['bars',{live:live}]}><i></i><i></i><i></i><i></i></span>{:else}<span>{n+1}</span>{/if}
     {#if live}<Pause size={16} fill="currentColor"/>{:else}<Play size={16} fill="currentColor"/>{/if}
    </button>{/if}</span>
-   <span role="cell"><button class="trackname" onclick={()=>live?player.toggle():play(n)} title={track.title}>
+   <span role="cell"><button class="trackname" onclick={()=>live?player.toggle():play(n)} onpointerenter={e=>near(e,track)} onpointerleave={e=>near(e,track)} title={track.title}>
     <span class="cover">{#if art(track)}<img src={art(track)} alt="" loading="lazy" onerror={()=>broken.add(track.art)}/>{:else}<Music2 size={18}/>{/if}</span>
     <span class="cut">{track.title}<small>{track.artist}</small></span>
     {#if track.source==='youtube'&&isDownloaded(track)}<span class="accent" title="Downloaded - plays offline"><Download size={13}/></span>{/if}</button></span>
    <span class="cut album" role="cell" title={track.album}>{track.album}</span>
-   <span class="source cut" role="cell" title={track.source==='youtube'?'YouTube':track.source==='sample'?'Bundled local recording':'Local audio file'}>{#if track.source==='youtube'}<Youtube size={16}/>YouTube{:else}Local{/if}</span>
+   <span class="source cut" role="cell" title={on.length?`${there.all?'On every platform searched: ':'On '}${on.map(p=>names[p]).join(', ')}`:track.source==='youtube'?'YouTube':track.source==='sample'?'Bundled local recording':'Local audio file'}>{#if there.all}<Globe size={16}/>All{:else if on.length>1}<span class="marks">{#each on.slice(0,on.length>4?3:4) as p (p)}<i>{@html marks[p]}</i>{/each}{#if on.length>4}+{on.length-3}{/if}</span>{:else if on.length&&on[0]!=='youtube'}<span class="marks"><i>{@html marks[on[0]]}</i></span>{:else if track.source==='youtube'}<Youtube size={16}/>YouTube{:else}Local{/if}</span>
    <span role="cell" class="like"><button class={['icon',{accent:track.liked}]} title={track.liked?'Unlike':'Like song'} onclick={()=>like(track)}><Heart size={16} fill={track.liked?'currentColor':'none'}/></button></span>
    <span role="cell" class="time">{track.duration?time(track.duration):''}</span>
    <span role="cell" class="more"><button class="icon" title="Track options" onclick={e=>menu(e,track)}><Ellipsis size={16}/></button></span>

@@ -12,7 +12,9 @@ import {parseLink} from './youtube';
 export type ProviderId='ytmusic'|'soundcloud'|'spotify'|'apple'|'deezer';
 export type Account={name:string,detail?:string,image?:string,id?:string};
 export type Entry={key:string,title:string,subtitle?:string,image?:string,count?:number};
-type Song=Loaded['songs'][number];
+export type Song=Loaded['songs'][number];
+/** A song found by a search, with its page there. */
+export type Sighting=Omit<Song,'id'>&{url:string};
 
 const UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 type Answer={status:number,body:string};
@@ -41,7 +43,7 @@ export async function openPage(url:string){
 // ---- saved accounts -----------------------------------------------------------------
 
 const accounts:Partial<Record<ProviderId,Account>>={};
-const ACCOUNT_KEYS=['spotify','soundcloud','deezer'] as const;
+const ACCOUNT_KEYS=['spotify','ytmusic','soundcloud','deezer'] as const;
 export async function loadAccounts(){
  for(const provider of ACCOUNT_KEYS){
   try{
@@ -50,6 +52,7 @@ export async function loadAccounts(){
    else delete accounts[provider];
   }catch{delete accounts[provider]}
  }
+ if(accounts.ytmusic&&!(await youtubeCookieStatus())){delete accounts.ytmusic;await setting('stream-ytmusic','')}
  return {...accounts};
 }
 async function remember(provider:ProviderId,account:Account){
@@ -60,6 +63,19 @@ export async function signOut(provider:ProviderId){
  delete accounts[provider];
  if(provider==='spotify')spotifySessionCache=undefined;
  await setting('stream-'+provider,'');
+ if(provider==='ytmusic')await invoke('youtube_forget_cookies');
+}
+export async function youtubeCookieStatus(){
+ try{return await invoke<boolean>('youtube_cookie_status')}catch{return false}
+}
+/** Closes the sign-in window. */
+export const ytmusicCancel=()=>invoke('youtube_cancel_sign_in').catch(()=>{});
+/** Opens the in-app Google sign-in window and keeps the YouTube cookies it collects. */
+export async function ytmusicSignIn(){
+ const got=await invoke<{signed_in:boolean,cookies?:number}>('youtube_sign_in');
+ const account:Account={name:'YouTube Music account',detail:'Signed in with Google'};
+ await remember('ytmusic',account);
+ return account;
 }
 
 // ---- Spotify (device sign-in from Rustify) ------------------------------------------
@@ -76,6 +92,7 @@ const SPOTIFY_QUERIES={
  libraryV3:'83c39c86ce0bd2f045ba068154ef1bf7a75483951fa1c7f1bf28a77b9540f38c',
  fetchLibraryTracks:'087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240',
  fetchPlaylist:'9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e',
+ searchTracks:'b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751',
 };
 // Rustify's scope list, client and endpoints: crates/rustify-core/src/login.rs.
 const SPOTIFY_SCOPES='streaming playlist-read-private playlist-modify-private playlist-modify-public ugc-image-upload user-read-private user-read-email user-library-read user-follow-read user-follow-modify user-read-playback-state user-modify-playback-state app-remote-control';
@@ -204,32 +221,40 @@ export async function spotifySongs(entry:Entry):Promise<Loaded>{
  if(!songs.length)throw Error(`Spotify has no songs in "${entry.title}".`);
  return {title:entry.title,cover:entry.image||songs.find(s=>s.cover)?.cover||'',songs};
 }
+export async function spotifySearch(q:string):Promise<Sighting[]>{
+ const {searchV2}=await spotifyQuery<{searchV2?:{tracksV2?:{items?:{item?:{data?:SpotifyTrack&{uri?:string}|null}}[]}}}>('searchTracks',{searchTerm:q,offset:0,limit:25,numberOfTopResults:5,includeAudiobooks:true,includeArtistHasConcertsField:false,includePreReleases:true,includeAlbumPreReleases:false,includeAuthors:true,includeEpisodeContentRatingsV2:false});
+ return (searchV2?.tracksV2?.items??[]).flatMap(({item})=>{const song=spotifySong(item?.data),id=item?.data?.uri?.split(':').pop();return song&&id?[{...song,url:'https://open.spotify.com/track/'+id}]:[]});
+}
 
 // ---- SoundCloud ---------------------------------------------------------------------
 
 let scKey='';
 async function soundcloudKey():Promise<string>{
- if(scKey)return scKey;
+ if(scKey||=await getSetting('soundcloud-key')||'')return scKey;
  const home=await request('https://soundcloud.com/',{headers:{'User-Agent':UA}});
  if(home.status!==200)throw Error('SoundCloud could not be reached.');
  const scripts=[...new Set(home.body.match(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"\s]+\.js/g)??[])];
- for(const url of scripts.slice(0,24)){
-  try{
-   const js=await request(url,{headers:{'User-Agent':UA}});
-   const found=/client_id\s*[=:]\s*["']([A-Za-z0-9]{20,40})["']/.exec(js.body);
-   if(found){scKey=found[1];return scKey}
-  }catch{/* try the next script */}
- }
- throw Error('SoundCloud did not hand out its public key. Try again in a moment.');
+ scKey=await Promise.any(scripts.slice(0,24).map(async url=>{
+  const found=/client_id\s*[=:]\s*["']([A-Za-z0-9]{20,40})["']/.exec((await request(url,{headers:{'User-Agent':UA}})).body);
+  if(!found)throw Error('not in this one');return found[1];
+ })).catch(()=>{throw Error('SoundCloud did not hand out its public key. Try again in a moment.')});
+ await setting('soundcloud-key',scKey);return scKey;
 }
+/** Finding the key takes a few seconds, so that is done before the first song needs it. */
+export const soundcloudReady=()=>soundcloudKey().then(()=>{},()=>{});
 function withClient(url:string,key:string){
  return url.includes('client_id=')?url:url+(url.includes('?')?'&':'?')+'client_id='+key;
 }
 async function soundcloudGet<T>(url:string):Promise<T>{
- return getJson<T>(withClient(url,await soundcloudKey()),'SoundCloud');
+ const key=await soundcloudKey(),answer=await request(withClient(url,key),{headers:{Accept:'application/json','User-Agent':UA}});
+ // The kept key is replaced now and then.
+ if(answer.status===401&&key===scKey){scKey='';await setting('soundcloud-key','');return getJson<T>(withClient(url,await soundcloudKey()),'SoundCloud')}
+ if(answer.status<200||answer.status>=300)throw failure('SoundCloud',answer);
+ return JSON.parse(answer.body) as T;
 }
 type ScUser={id?:number,username?:string,avatar_url?:string,track_count?:number,kind?:string};
-type ScTrack={title?:string,duration?:number,artwork_url?:string|null,user?:ScUser};
+type ScCoding={url:string,snipped?:boolean,format?:{protocol?:string,mime_type?:string}};
+type ScTrack={id?:number,policy?:string,track_authorization?:string,media?:{transcodings?:ScCoding[]},permalink_url?:string,title?:string,duration?:number,artwork_url?:string|null,user?:ScUser};
 type ScPlaylist={id?:number,title?:string,artwork_url?:string|null,track_count?:number,tracks?:ScTrack[],user?:ScUser,kind?:string};
 type ScLike={track?:ScTrack,playlist?:ScPlaylist};
 const scImage=(url?:string|null)=>(url||'').replace('-large.','-t500x500.');
@@ -295,10 +320,34 @@ export async function soundcloudSongs(entry:Entry):Promise<Loaded>{
  if(!songs.length)throw Error(`SoundCloud has no songs in "${entry.title}".`);
  return {title,cover:cover||songs.find(s=>s.cover)?.cover||'',songs};
 }
+export async function soundcloudSearch(q:string):Promise<Sighting[]>{
+ const {collection=[]}=await soundcloudGet<{collection?:ScTrack[]}>('https://api-v2.soundcloud.com/search/tracks?limit=25&q='+encodeURIComponent(q));
+ return collection.flatMap(t=>{const song=scSong(t,'','');return song&&t.permalink_url?[{...song,url:t.permalink_url}]:[]});
+}
+/** What can be downloaded as it is: one file, or a list of parts. Previews and protected songs are left alone. */
+const scPlain=(t:ScTrack)=>{
+ const all=t.policy==='SNIP'||t.policy==='BLOCK'?[]:(t.media?.transcodings??[]).filter(c=>!c.snipped);
+ return all.find(c=>c.format?.protocol==='progressive')??all.find(c=>c.format?.protocol==='hls'&&/mp4|mpeg/.test(c.format.mime_type??''));
+};
+/** Songs on SoundCloud that play in full, and how to get the sound of one. */
+export async function soundcloudSounds(q:string){
+ const {collection=[]}=await soundcloudGet<{collection?:ScTrack[]}>('https://api-v2.soundcloud.com/search/tracks?limit=20&q='+encodeURIComponent(q));
+ return collection.flatMap(t=>{
+  const song=scSong(t,'',''),coding=scPlain(t);if(!song||!coding||!t.id||!t.permalink_url)return [];
+  const parts=async()=>{
+   const {url}=await soundcloudGet<{url:string}>(coding.url+(coding.url.includes('?')?'&':'?')+'track_authorization='+encodeURIComponent(t.track_authorization??''));
+   if(coding.format?.protocol==='progressive')return [url];
+   const list=await request(url,{headers:{'User-Agent':UA}});
+   if(list.status!==200||/#EXT-X-KEY/.test(list.body))throw Error('SoundCloud does not give this song out.');
+   return list.body.split(/\r?\n/).flatMap(l=>{const at=/^#EXT-X-MAP:.*URI="([^"]+)"/.exec(l)?.[1]??(l&&!l.startsWith('#')?l:'');return at?[new URL(at,url).href]:[]});
+  };
+  return [{...song,id:String(t.id),url:t.permalink_url,kind:/mp4/.test(coding.format?.mime_type??'')?'m4a':'mp3',parts}];
+ });
+}
 
 // ---- Deezer -------------------------------------------------------------------------
 
-type DzTrack={title?:string,duration?:number,artist?:{name?:string},album?:{title?:string,cover_big?:string,cover_medium?:string}};
+type DzTrack={id?:number,title?:string,duration?:number,artist?:{name?:string},album?:{title?:string,cover_big?:string,cover_medium?:string}};
 type DzPlaylist={id?:number,title?:string,nb_tracks?:number,picture_big?:string,picture_medium?:string,picture_xl?:string};
 type DzUser={id?:number,name?:string,picture_big?:string,picture_medium?:string,error?:unknown};
 async function deezerAll<T>(path:string,max=1000):Promise<T[]>{
@@ -358,6 +407,21 @@ export async function deezerSongs(entry:Entry):Promise<Loaded>{
  if(!songs.length)throw Error(`Deezer has no songs in "${title}".`);
  return {title,cover:cover||songs.find(s=>s.cover)?.cover||'',songs};
 }
+const deezerList=async(path:string)=>((await getJson<{data?:DzTrack[]}>('https://api.deezer.com'+path,'Deezer')).data??[]).flatMap(t=>deezerSong(t)??[]);
+export const deezerChart=()=>deezerList('/chart/0/tracks?limit=30');
+/** Songs by this artist and ones like it. Nothing when none of the names is that of an artist there. */
+export async function deezerLike(...names:string[]){
+ const same=(a:string,b:string)=>a.localeCompare(b,undefined,{sensitivity:'base'})===0;
+ for(const name of new Set(names)){
+  const {data=[]}=await getJson<{data?:{id:number,name:string}[]}>('https://api.deezer.com/search/artist?limit=5&q='+encodeURIComponent(name),'Deezer'),who=data.find(a=>same(a.name,name));
+  if(who)return deezerList(`/artist/${who.id}/radio`);
+ }
+ return [];
+}
+export async function deezerSearch(q:string):Promise<Sighting[]>{
+ const {data=[]}=await getJson<{data?:DzTrack[]}>('https://api.deezer.com/search?limit=25&q='+encodeURIComponent(q),'Deezer');
+ return data.flatMap(t=>{const song=deezerSong(t);return song&&t.id?[{...song,url:'https://www.deezer.com/track/'+t.id}]:[]});
+}
 
 // ---- Apple Music and YouTube Music (links) ------------------------------------------
 
@@ -414,10 +478,49 @@ export async function ytmusicLink(input:string):Promise<Loaded>{
  return {title:found.title||'YouTube Music playlist',cover:`https://i.ytimg.com/vi/${videos[0].id}/hqdefault.jpg`,songs:videos.map(v=>({id:v.id,title:v.title,artist:v.artist||'YouTube',duration:v.duration||0}))};
 }
 
+async function sha1Hex(text:string){
+ const digest=await crypto.subtle.digest('SHA-1',new TextEncoder().encode(text));
+ return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+const YT_CLIENT={clientName:'WEB_REMIX',clientVersion:'1.20260101.01.00',hl:'en',gl:'US'};
+const YT_KEY='AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+const ytText=(node:any)=>typeof node?.simpleText==='string'?node.simpleText:(node?.runs??[]).map((r:any)=>r?.text??'').join('');
+export async function ytmusicEntries():Promise<Entry[]>{
+ if(!(await youtubeCookieStatus()))throw Error('Sign in to YouTube Music first.');
+ const entries:Entry[]=[{key:'ytm:liked',title:'Liked Music',subtitle:'YouTube Music'}];
+ const {cookie,sapisid}=await invoke<{cookie:string,sapisid:string}>('youtube_cookie_header');
+ const time=Math.round(Date.now()/1000);
+ const headers={'Content-Type':'application/json',Origin:'https://music.youtube.com',Cookie:cookie,Authorization:`SAPISIDHASH ${time}_${await sha1Hex(`${time} ${sapisid} https://music.youtube.com`)}`,'X-Goog-Api-Key':YT_KEY,'User-Agent':UA};
+ const answer=await request('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',{method:'POST',headers,body:JSON.stringify({context:{client:YT_CLIENT},browseId:'FEmusic_liked_playlists'})});
+ if(answer.status<200||answer.status>=300)throw failure('YouTube Music',answer);
+ const seen=new Set<string>();
+ const walk=(node:any)=>{
+  if(!node||typeof node!=='object')return;
+  if(!Array.isArray(node)){
+   const id=node?.navigationEndpoint?.browseEndpoint?.browseId,title=ytText(node?.title);
+   if(typeof id==='string'&&id.startsWith('VL')&&id.length>2&&title&&!seen.has(id)&&title.toLowerCase()!=='liked music'){
+    const image=node?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.at(-1)?.url||node?.thumbnail?.thumbnails?.at(-1)?.url||'';
+    seen.add(id);entries.push({key:'ytm:playlist:'+id,title,subtitle:ytText(node?.subtitle)||'YouTube Music playlist',image});
+   }
+  }
+  for(const value of Array.isArray(node)?node:Object.values(node))walk(value);
+ };
+ walk(JSON.parse(answer.body));
+ return entries;
+}
+export async function ytmusicLibrarySongs(entry:Entry):Promise<Loaded>{
+ const list=entry.key==='ytm:liked'?'LM':entry.key.slice('ytm:playlist:'.length).replace(/^VL/,'');
+ const found=await invoke<{title?:string|null,videos?:{id:string,title:string,artist:string,duration:number}[]}>('youtube',{query:list,playlist:true});
+ const videos=found.videos??[];
+ if(!videos.length)throw Error(`YouTube Music has no songs in "${entry.title}".`);
+ return {title:entry.title,cover:entry.image||`https://i.ytimg.com/vi/${videos[0].id}/hqdefault.jpg`,songs:videos.map(v=>({id:v.id,title:v.title,artist:v.artist||'YouTube',duration:v.duration||0}))};
+}
+
 // ---- lists ------------------------------------------------------------
 
 export async function entriesFor(provider:ProviderId):Promise<Entry[]>{
  if(provider==='spotify')return spotifyEntries();
+ if(provider==='ytmusic')return ytmusicEntries();
  const account=accounts[provider];
  if(!account?.id)throw Error(`Connect ${provider} first.`);
  if(provider==='soundcloud')return soundcloudEntriesFor(account);
@@ -426,6 +529,7 @@ export async function entriesFor(provider:ProviderId):Promise<Entry[]>{
 }
 export async function songsFor(provider:ProviderId,entry:Entry):Promise<Loaded>{
  if(provider==='spotify')return spotifySongs(entry);
+ if(provider==='ytmusic')return ytmusicLibrarySongs(entry);
  if(provider==='soundcloud')return soundcloudSongs(entry);
  if(provider==='deezer')return deezerSongs(entry);
  throw Error('Nothing to read there.');

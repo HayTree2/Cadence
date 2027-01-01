@@ -182,6 +182,7 @@ header{position:relative;z-index:1;height:var(--bar);flex:none;display:flex;alig
 .search .icon{width:28px;height:28px;border-radius:14px}
 .search kbd{padding-right:10px}
 .folder{margin-left:auto;height:36px;flex:none;padding:0 14px;border-radius:18px;background:var(--well);font-size:13px;font-weight:500}
+@media(max-width:1120px){.folder:enabled{width:36px;padding:0}.folder:enabled span,.search kbd{display:none}}
 main{position:relative;flex:1;overflow:auto;overflow-anchor:none;margin-right:var(--gutter);padding:1px var(--pad) 24px;border-radius:var(--r-l);background:var(--stage);box-shadow:0 0 0 var(--bar) color-mix(in srgb,var(--frame) var(--side-alpha),transparent);container:stage/inline-size}
 :root[data-image] body{background:none!important}
 :root[data-image] main{--soft:color-mix(in oklab,var(--text) 84%,var(--stage));--muted:var(--soft);background:color-mix(in srgb,var(--stage) var(--page-alpha),transparent)}
@@ -342,7 +343,11 @@ main{position:relative;flex:1;overflow:auto;overflow-anchor:none;margin-right:va
 .time{font-variant-numeric:tabular-nums}
 .song .icon{width:32px;height:32px;border-radius:var(--r-s)}
 .song .icon:not(.accent){color:var(--muted)}
-.song .source svg{vertical-align:-3px;margin-right:6px;color:var(--youtube)}
+.song .source>svg{vertical-align:-3px;margin-right:6px;color:var(--youtube)}
+.song .source>.lucide-globe{color:var(--lead)}
+.marks{display:flex;align-items:center;gap:4px;font-size:12px}
+.marks i{flex:none;width:16px;height:16px}
+.marks svg{display:block;width:100%;height:100%}
 .song.active{background:var(--tonal);color:var(--on-tonal)}
 .song.active :is(.trackname,small,.idx button,.icon:not(.accent)){color:inherit}
 .song.active[aria-selected=false]{background:none}
@@ -437,6 +442,7 @@ dialog .chip,dialog .tonal{background:var(--high)}
 .glyph{display:grid;place-items:center;width:18px;flex:none;color:var(--soft)}
 .ctx button .cut{flex:1}
 .popup button:focus-visible{outline-offset:-2px}
+.popup .glyph svg{display:block;width:16px;height:16px}
 .popup.flyout{position:absolute;left:calc(100% + 4px);top:-6px;width:220px;max-height:min(300px,70vh)}
 .popup.flyout.flip{left:auto;right:calc(100% + 4px)}
 .popup.flyout.rise{top:auto;bottom:-6px}

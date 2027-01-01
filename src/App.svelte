@@ -6,6 +6,10 @@
  import {open} from '@tauri-apps/plugin-dialog';
  import {db,desktop,android,engine,query,one,init,getSetting,setting,ids,addTo,create,put,preview,drafted,forgetUnkept,removeSamples,albumOrder,art,type Track,type Filter,type Playlist} from './library';
  import {lookup,parseLink} from './youtube';
+ import {searchSongs,linkTo,type Where} from './everywhere';
+ import {found as sighted,keepLinks,marks,names,places,platforms,prepareLinks,type Platform} from './links.svelte';
+ import Platforms from './Platforms.svelte';
+ import Shelves from './Shelves.svelte';
  import {remember,recall} from './resume';
  import Tidy from './Tidy.svelte';
  import {downloads,loadDownloads,isDownloaded,downloadTrack,removeDownload,downloadList} from './downloads.svelte';
@@ -23,6 +27,7 @@
  import {flip} from 'svelte/animate';
  import {calm,enter,pop,slideFrom} from './motion';
  import Updater from './Updater.svelte';
+ import {updates,loadUpdates,setAutoUpdate} from './updates.svelte';
  import {look,tint,imageURL,loadLook,applyLook,glideLook,applyClear} from './look.svelte';
  import {loadCustom,paint} from './custom.svelte';
  import {loadLyrics} from './songtext.svelte';
@@ -33,8 +38,9 @@
  import Cropper from './Cropper.svelte';
  import Wrapped from './Wrapped.svelte';
  import EditDetails from './EditDetails.svelte';
+ import Customize from './Customize.svelte';
  import Moving from './Moving.svelte';
- import {banner,choose,movable,prepareBanners,setBanner} from './media.svelte';
+ import {movable,prepareBanners} from './media.svelte';
  import Cards from './Cards.svelte';
  import Equalizer from './Equalizer.svelte';
  import WhatsNew from './WhatsNew.svelte';
@@ -43,15 +49,24 @@
  import {nowPlaying} from './nowplaying.svelte';
  import {loadEqualizer,tempo,altered} from './sound.svelte';
  import {browse,collection,uploads,type Card,type Kind} from './browse';
- import {appleSongs,appleCards,appleAlbumSongs,appleArtistSongs} from './apple';
+ import {appleCards,appleAlbumSongs,appleArtistSongs} from './apple';
  let equalizing=$state(false);let news=$state(false);let onboard=$state(false);
  function dismissStreaming(){onboard=false;void setting('streaming-onboarded','1').catch(error)}
  function openFromStreaming(id:string){dismissStreaming();go(id)}
  // Keep the source of the visible cards even if the next search uses a different service.
  type View={title:string,kind:'artist'|'album'|'playlist',image:string};
  type Shown={cards:Card[],cardKind:Kind,found:number[],view?:View,apple?:boolean};
- let ytSource=$state<'youtube'|'apple'>('youtube');
- const service=$derived(ytSource==='apple'?'Apple Music':'YouTube');
+ let where=$state<Where>('all'),online=$state(false),again=false,unsigned=false;
+ const service=$derived(where==='all'?'every platform':names[where]);
+ // Albums, artists and playlists are only looked for on these; the others have songs.
+ const many=$derived(where==='all'||where==='youtube'||where==='apple');
+ /** The same search, somewhere else. In the top bar a second press goes back to your own library. */
+ function pickWhere(to:Where,bar=false){
+  if(bar&&online&&where===to){online=false;ytQuery='';return}
+  where=to;if(bar){online=true;ytQuery||=text;text=''}
+  if(!ytQuery.trim()){if(bar)search.focus()}
+  else if(busy)again=true;else void youtube();
+ }
  let ytKind=$state<Kind>('songs'),result=$state.raw<Shown>({cards:[],cardKind:'songs',found:[]}),trail=$state.raw<Shown[]>([]),visit=0;
  function show(next:Shown){visit++;result=next;found=next.found;version++;if(pane)pane.scrollTop=0}
  function backResult(){const last=trail[trail.length-1];if(!last)return;trail=trail.slice(0,-1);show(last)}
@@ -93,10 +108,10 @@
   }catch(e){error(e)}finally{busy=false}
  }
  import {prepareEdits} from './edits';
- let editing=$state.raw<Track[]>();
+ let editing=$state.raw<Track[]>(),custom=$state.raw<Track>();
  async function editChosen(){editing=await query<Track>('SELECT * FROM tracks WHERE id IN (SELECT value FROM json_each(?))',[JSON.stringify([...chosen])])}
  async function edited(changed:boolean){
-  const ids=editing?.map(t=>t.id)??[];editing=undefined;if(!changed)return;
+  const ids=editing?.map(t=>t.id)??(custom?[custom.id]:[]);editing=custom=undefined;if(!changed)return;
   const playing=player.current;
   if(playing&&ids.includes(playing.id)){const now=await one<Track>('SELECT * FROM tracks WHERE id=?',[playing.id]);if(now)Object.assign(playing,{title:now.title,artist:now.artist,album:now.album,art:now.art})}
   select(false);await refresh();notify('Details updated');
@@ -161,7 +176,7 @@
   const returns=android?onBackButtonPress(backButton):undefined;
   const progress=desktop?listen<Progress>('scan-progress',e=>{scanning=`Scanning, ${e.payload.found} found`;version++}):undefined;
   (async()=>{
-   await init();await prepare();await prepareEdits();await prepareBanners();await loadEqualizer();await loadLook();await loadCustom();await loadLyrics();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
+   await init();await prepare();await prepareEdits();await prepareBanners();await prepareLinks();await loadEqualizer();await loadUpdates();await loadLook();await loadCustom();await loadLyrics();await refresh();samples=await getSetting('samples')==='present';apiKey=await getSetting('youtube-key')||'';pinned=JSON.parse(await getSetting('pinned')||'[]');
    const first=await one<Track>('SELECT * FROM tracks ORDER BY id DESC LIMIT 1');
    await loadDownloads().catch(error);
    await player.init(first);await recall(player).catch(()=>{});stopRemembering=remember(player);ready=true;stopRecording=record(player);
@@ -189,7 +204,7 @@
  });
  function go(to:string,push=true){
   if(push&&page!==to){history=history.slice(0,cursor+1);history.push(to);cursor++}
-  page=to;text=source=sort=menu='';arranging=0;selecting=false;chosen=new Set();navOpen=false;player.expanded=false;pane.scrollTop=0;if(phone.current)appearance=false;
+  page=to;text=source=sort=menu='';if(to!=='youtube'){online=false;ytQuery=''}arranging=0;selecting=false;chosen=new Set();navOpen=false;player.expanded=false;pane.scrollTop=0;if(phone.current)appearance=false;
  }
  // The playlist being re-arranged. Dragging only makes sense on its own order, with nothing filtered out.
  let arranging=$state(0);
@@ -252,7 +267,7 @@
  // Gives a search result a place in the library the first time it is kept.
  async function keep(t:Track){
   if(t.id>0)return t;
-  const saved=await put(t);found=found.map(id=>id===t.id?saved.id:id);player.rekey(t.id,saved.id);return saved;
+  const saved=await put(t);await keepLinks(saved);found=found.map(id=>id===t.id?saved.id:id);player.rekey(t.id,saved.id);return saved;
  }
  async function like(row:Track){
   const t={...await keep(row),liked:row.liked};
@@ -285,7 +300,11 @@
  async function pin(id:number){
   pinned=pinned.includes(id)?pinned.filter(x=>x!==id):[...pinned,id];await setting('pinned',JSON.stringify(pinned));
  }
- async function copyLink(t:Track){if(!await locate(t)){notify('This song was not found on YouTube.');return}await navigator.clipboard.writeText('https://www.youtube.com/watch?v='+t.locator);notify('Link copied')}
+ async function copyLink(t:Track,on:Platform){
+  if(on==='youtube'&&t.source==='youtube'&&!await locate(t)){notify('This song was not found on YouTube.');return}
+  if(!places(t).links[on])notify(`Looking for it on ${names[on]}…`);
+  await navigator.clipboard.writeText(await linkTo(t,on));notify(`${names[on]} link copied`);
+ }
  function chooseIcon(id:number){iconFor=id;picker.value='';picker.click()}
  async function setIcon(id:number,cover:string){await db.execute('UPDATE playlists SET cover=? WHERE id=?',[cover,id]);await refresh()}
  function upload(){cropping=picker.files?.[0]}
@@ -327,8 +346,6 @@
    await refresh();notify(`${found.length} added`);
   }catch(e){error(e)}finally{scanning=''}
  }
- // Shown behind the song on its own screen, in place of its blurred cover.
- async function pickBanner(t:Track){const file=await choose(`Banner for ${t.title}`,true);if(file){await setBanner(t,file);notify('Banner saved. Open the song screen to see it.')}}
  function menuHead():Head|undefined{
   if(menu==='track'&&target)return {title:target.title,sub:target.artist,image:art(target)};
   if(menu==='list'&&subject)return {title:subject.name,sub:`${subject.size} tracks`,image:subject.cover};
@@ -361,11 +378,8 @@
     {label:'Add to playlist',icon:ListMusic,key:'P',sub:[{label:'Create playlist',icon:Plus,run:()=>void modal('Create playlist',t)},...sorted.map(l=>({label:l.name,icon:ListMusic,run:()=>void add(l,t).catch(error)}))]},
    ];
    if(list)out.push({label:'Remove from this playlist',icon:Trash2,run:()=>void remove(t).catch(error)});
-   if(movable){
-    out.push({label:banner(t)?'Change banner':'Add banner',icon:Clapperboard,line:true,run:()=>void pickBanner(t).catch(error)});
-    if(banner(t))out.push({label:'Remove banner',icon:ImageOff,run:()=>void setBanner(t,'').catch(error)});
-   }
-   if(t.source==='youtube')out.push({label:'Copy YouTube link',icon:Link,line:true,run:()=>void copyLink(t).catch(error)});
+   if(movable)out.push({label:'Customize',icon:Clapperboard,line:true,run:()=>{menu='';custom=t}});
+   if(desktop||t.source==='youtube')out.push({label:'Copy link',icon:Link,line:true,sub:(desktop?platforms:['youtube'] as const).map(p=>({label:names[p],mark:marks[p],run:()=>void copyLink(t,p).catch(error)}))});
    if(desktop&&t.source==='youtube'){
     const offline=isDownloaded(t);
     out.push({label:offline?'Remove download':'Download',icon:offline?Trash2:Download,off:downloads.busy.has('youtube:'+t.locator),
@@ -442,7 +456,7 @@
    }
    if(outside(q)){await bring(q);return}
    if(desktop&&!parseLink(q)){
-    const kind=ytKind,apple=ytSource==='apple';
+    const kind=many?ytKind:'songs',apple=where==='apple';
     if(apple&&kind==='playlists'){
      notify('Apple Music playlist search is unavailable. Import a playlist link in Streaming.');return;
     }
@@ -451,11 +465,14 @@
      if(!cards.length){notify(`No ${kind} found.`);return}
      trail=[];show({cards,cardKind:kind,found:[],apple});go('youtube');return;
     }
-    if(apple){
-     const songs=await appleSongs(q);
-     if(!songs.length){notify('No songs found on Apple Music.');return}
-     trail=[];show({cards:[],cardKind:'songs',found:await preview(songs),apple});go('youtube');ytQuery='';return;
-    }
+    const {songs,missed}=await searchSongs(q,where);
+    if(!songs.length){notify(`No songs found on ${service}.`);return}
+    for(const s of songs)sighted(s,s.places);
+    trail=[];show({cards:[],cardKind:'songs',found:await preview(songs),apple});go('youtube');
+    // Not being signed in to Spotify is said once, not after every search.
+    const silent=missed.filter(m=>!(unsigned&&m.why.startsWith('Sign in')));unsigned||=missed.some(m=>m.why.startsWith('Sign in'));
+    if(silent.length)notify('Searched without '+silent.map(m=>`${names[m.on]} (${m.why.replace(/\.$/,'')})`).join(', '));
+    return;
    }
    const {title,tracks}=await lookup(q,apiKey);
    if(!tracks.length){notify('No embeddable videos found.');return}
@@ -465,10 +482,10 @@
     await refresh();go(String(playlist));notify(`${tracks.length} added to ${title}`);
    }else{trail=[];show({cards:[],cardKind:'songs',found:await preview(tracks)});go('youtube')}
    ytQuery='';
-  }catch(e){error(e)}finally{busy=false}
+  }catch(e){error(e)}finally{busy=false;if(again){again=false;void youtube()}}
  }
  function keys(e:KeyboardEvent){
-  if(wrapped||editing||equalizing||news)return;
+  if(wrapped||editing||custom||equalizing||news)return;
   if(e.key==='Escape'){menu='';navOpen=appearance=false;return}
   if(dialog.open||menu||cropping)return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search.focus();return}
@@ -485,7 +502,7 @@
      Both desktops offer updates; a phone installs them by hand. -->
 {#if desktop&&/Windows/i.test(navigator.userAgent)}<Titlebar/>{/if}
 {#if onboard}<Streaming onboard refresh={refresh} close={dismissStreaming} go={openFromStreaming}/>{/if}
-{#if desktop}<Updater/>{/if}
+{#if desktop}<Updater playing={player.playing}/>{/if}
 {#if look.video}<div class="backdrop" aria-hidden="true"><div style:filter={look.blur?`blur(${look.blur}px)`:'none'} style:inset={`-${look.blur*2}px`}><Moving file={look.video}/></div><i style:opacity={look.scheme==='light'?0:look.darken/100}></i></div>
 {:else if picture}<div class="backdrop" aria-hidden="true"><div style:background-image={`url("${picture}")`} style:filter={look.blur?`blur(${look.blur}px)`:'none'} style:inset={`-${look.blur*2}px`}></div><i style:opacity={look.scheme==='light'?0:look.darken/100}></i></div>{/if}
 {#if look.effect!=='None'&&look.strength}<Particles kind={look.effect} amount={look.strength}/>{/if}
@@ -520,9 +537,10 @@
 <div class="workspace">
  <header data-tauri-drag-region>
   <div class="history"><button class="icon" disabled={!cursor} title="Back" onclick={()=>back(-1)}><ChevronLeft size={20}/></button><button class="icon" title="Forward" disabled={cursor===history.length-1} onclick={()=>back(1)}><ChevronRight size={20}/></button></div>
-  <label class="search"><Search size={18}/><input bind:this={search} aria-label="Search your library" placeholder="Search your library" value={text} oninput={e=>{if(page==='queue')go('home');text=e.currentTarget.value;pane.scrollTop=0}} onkeydown={e=>{if(e.key==='Enter'&&phone.current)e.currentTarget.blur()}}/>
-   {#if text}<button class="icon" title="Clear search" onclick={()=>{text='';search.focus()}}><X size={16}/></button>{:else}<kbd>Ctrl K</kbd>{/if}
+  <label class="search"><Search size={18}/><input bind:this={search} aria-label={online?'Search '+service:'Search your library'} placeholder={online?'Search '+service:'Search your library'} value={online?ytQuery:text} oninput={e=>{if(online){ytQuery=e.currentTarget.value;return}if(page==='queue')go('home');text=e.currentTarget.value;pane.scrollTop=0}} onkeydown={e=>{if(e.key!=='Enter')return;if(phone.current)e.currentTarget.blur();if(online)void youtube()}}/>
+   {#if online?ytQuery:text}<button class="icon" title="Clear search" onclick={()=>{if(online)ytQuery='';else text='';search.focus()}}><X size={16}/></button>{:else}<kbd>Ctrl K</kbd>{/if}
   </label>
+  {#if desktop&&!phone.current}<Platforms small at={online||page==='youtube'?where:''} pick={to=>pickWhere(to,true)}/>{/if}
   <button class="folder" title="Add folder" disabled={!!scanning} onclick={()=>scan()}><FolderPlus size={18}/><span aria-live="polite">{scanning||'Add folder'}</span></button>
  </header>
  <main bind:this={pane} style:--stick={page==='youtube'?`${connectHeight}px`:headed?`${headHeight}px`:'0px'} bind:clientHeight={height} onscroll={(e)=>{scroll=e.currentTarget.scrollTop;if(Math.abs(scroll-openedAt)>4)menu=''}}>
@@ -551,6 +569,7 @@
    </section>
    <Week flush={()=>stopRecording?.flush()}/>
   {/if}
+  {#if page==='home'&&!text&&ready&&desktop}<Shelves current={player.current} play={(ids,i)=>{playingMix=0;player.start(ids,i)}} menu={(e,t)=>popup('track',e,t)} flush={()=>stopRecording?.flush()} fail={error}/>{/if}
   {#if list}
    <section class="plhero">
     {#if list.cover||collage.length}<span class="wash" aria-hidden="true"><img src={list.cover||collage[0]} alt=""/></span>{/if}
@@ -565,14 +584,11 @@
   {#if page==='youtube'}
    <section class={['connect',{raised:scroll>0}]} bind:offsetHeight={connectHeight}><h2>Search</h2>
     {#if desktop}
-     <div class="group kinds" role="group" aria-label="Search source">
-      <button aria-pressed={ytSource==='youtube'} onclick={()=>ytSource='youtube'}>YouTube</button>
-      <button aria-pressed={ytSource==='apple'} onclick={()=>ytSource='apple'}>Apple Music</button>
-     </div>
-     <div class="group kinds" style:grid-column="1/-1" role="group" aria-label="Search for">{#each ['songs','albums','artists','playlists'] as kind (kind)}<button aria-pressed={ytKind===kind} onclick={()=>ytKind=kind as Kind}>{kind[0].toUpperCase()+kind.slice(1)}</button>{/each}</div>
+     {#if !desktop||phone.current}<div style:grid-column="1/-1" style:min-width="0"><Platforms at={where} pick={to=>pickWhere(to)}/></div>{/if}
+     {#if many}<div class="group kinds" style:grid-column="1/-1" role="group" aria-label="Search for">{#each ['songs','albums','artists','playlists'] as kind (kind)}<button aria-pressed={ytKind===kind} onclick={()=>ytKind=kind as Kind}>{kind[0].toUpperCase()+kind.slice(1)}</button>{/each}</div>{/if}
     {/if}
-    <form onsubmit={e=>{e.preventDefault();if(phone.current)(document.activeElement as HTMLElement).blur();youtube()}}><input aria-label={'Search '+service} placeholder={ytSource==='apple'?'Search Apple Music, or paste a link':engine?'Search YouTube, or paste a YouTube, Spotify, Apple Music or Deezer link':'Search YouTube, or paste a video or playlist link'} bind:value={ytQuery} required/><button class="primary" disabled={busy}>{bringing?'Importing…':(busy?'Searching…':parseLink(ytQuery)?.list||outside(ytQuery)?'Import':'Search')}</button></form>
-    {#if ytSource==='apple'}<p>Apple Music results play through YouTube. No Apple account required.</p>{/if}
+    <form onsubmit={e=>{e.preventDefault();if(phone.current)(document.activeElement as HTMLElement).blur();youtube()}}><input aria-label={'Search '+service} placeholder={!desktop?'Search YouTube, or paste a video or playlist link':engine?`Search ${service}, or paste a YouTube, Spotify, Apple Music or Deezer link`:`Search ${service}, or paste a YouTube link`} bind:value={ytQuery} required/><button class="primary" disabled={busy}>{bringing?'Importing…':(busy?'Searching…':parseLink(ytQuery)?.list||outside(ytQuery)?'Import':'Search')}</button></form>
+    {#if desktop&&where!=='youtube'&&where!=='ytmusic'}<p>Cadence plays the songs it finds from YouTube.</p>{/if}
     {#if !desktop}<p>Video links work without a key. Search and playlist imports need a <button class="accent" onclick={()=>modal('Settings')}>YouTube Data API key</button>.</p>{/if}
    </section>
   {/if}
@@ -634,6 +650,7 @@
 {#if menu}<ContextMenu head={menuHead()} quick={quick()} items={entries()} x={mx} y={my} close={()=>menu=''}/>{/if}
 {#if news}<WhatsNew close={()=>{news=false;setting('whatsnew','1.2').catch(error)}}/>{/if}
 {#if equalizing}<Equalizer file={player.file} transcoding={player.transcoding} fail={error} close={()=>equalizing=false}/>{/if}
+{#if custom}<Customize track={custom} keep={async t=>custom=await keep(t)} fail={error} done={changed=>void edited(changed).catch(error)}/>{/if}
 {#if editing}<EditDetails tracks={editing} fail={error} done={changed=>void edited(changed).catch(error)}/>{/if}
 <input type="file" accept="image/*" hidden bind:this={picker} onchange={upload}/>
 {#if cropping}<Cropper file={cropping} fail={error} done={cover=>{cropping=undefined;if(cover)void setIcon(iconFor,cover).catch(error)}}/>{/if}
@@ -645,6 +662,7 @@
    <p>Cadence searches without a key and uses this one only if that fails. It is stored on this device. Official embeds may show ads.</p>
    <LastFm/>
    {#if discord.ready}<Discord/>{/if}
+   {#if desktop&&!android}<label class="switch"><span><strong>Auto updater</strong><small>Installs new releases from GitHub and restarts Cadence while no music is playing.</small></span><input type="checkbox" role="switch" checked={updates.auto} onchange={e=>void setAutoUpdate(e.currentTarget.checked).catch(error)}/></label>{/if}
    <Tidy downloaded={downloads.items} removed={ids=>{player.drop(new Set(ids));void refresh()}}/>
    {#if folders.length}<strong>Music folders</strong>{#each folders as folder}<p class="cut" title={folder}>{folder}</p>{/each}{/if}
    <div class="pair">

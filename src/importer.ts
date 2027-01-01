@@ -3,6 +3,7 @@ import {invoke} from '@tauri-apps/api/core';
 import {addTo,create,db,engine,one,put,type Track} from './library';
 import {search,video} from './youtube';
 import {ownFiles,songKey} from './owned';
+import {moveLinks} from './links.svelte';
 
 export type Wanted={title:string,artist:string,duration:number};
 export type Offer={id:string,title:string,artist:string,duration:number};
@@ -10,7 +11,8 @@ export const outside=(q:string)=>engine&&/^\s*(https?:\/\/)?(open\.spotify\.com|
 
 export const words=(s:string)=>s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 // Said more often than in the wanted title, these mean another version.
-const other=/\b(live|cover|remix|karaoke|slowed|sped|nightcore|8d|instrumental|reaction|tutorial|loop|hour|hours|mashup)\b/gi,versions=(s:string)=>s.match(other)?.length??0;
+const other=/\b(live|cover|remix|karaoke|slowed|sped|nightcore|8d|instrumental|reaction|tutorial|loop|hour|hours|mashup)\b/gi;
+export const versions=(s:string)=>s.match(other)?.length??0;
 /** The offer that is most likely the wanted song, if any is. */
 export function best<T extends Offer>(want:Wanted,offers:T[],least=2.5){
  // "Song (feat. Someone) - 2011 Remaster" is known on YouTube as "Song".
@@ -39,6 +41,21 @@ async function find(want:Wanted){
  }catch{o=best(want,(await invoke<{videos:Offer[]}>('youtube',{query,playlist:false})).videos)}
  return o;
 }
+/** What a song is really called. A video is often "Artist - Song", uploaded by someone else. */
+export function wanted({title,artist,album,duration}:Pick<Track,'title'|'artist'|'album'|'duration'>):Wanted{
+ const parts=album==='YouTube'&&/^(.+?)\s+[-\u2013]\s+(.+)$/.exec(title);
+ return parts?{title:parts[2],artist:parts[1],duration}:{title,artist:artist.replace(/ - Topic$/,''),duration};
+}
+/** Other uploads of this song, the likeliest first. */
+export async function others(t:Track){
+ const want=wanted(t),query=`${want.artist} ${want.title}`.trim();
+ const got=await Promise.allSettled([search(query,true),search(query,false)]);
+ if(got.every(g=>g.status==='rejected'))throw Error('YouTube could not be reached.');
+ let left=got.flatMap(g=>g.status==='fulfilled'?g.value:[]).filter((o,i,all)=>o.id!==t.locator&&all.findIndex(x=>x.id===o.id)===i);
+ const out:Offer[]=[];
+ for(let o=best(want,left,5);o&&out.length<4;o=best(want,left,5)){const {id}=o;out.push(o);left=left.filter(x=>x.id!==id)}
+ return out;
+}
 const looking=new Map<number,Promise<Offer|undefined>>();
 /** Gives a song its video and keeps it. False when YouTube does not have the song. */
 export async function locate(t:Track){
@@ -51,6 +68,7 @@ export async function locate(t:Track){
    if(o){
     await db.execute("UPDATE OR IGNORE tracks SET locator=?,duration=?,art=CASE art WHEN '' THEN ? ELSE art END WHERE id=?",[o.id,o.duration||duration,video(o.id).art,id]);
     for(const table of ['edits','banners'])await db.execute(`UPDATE OR IGNORE ${table} SET locator=? WHERE source='youtube' AND locator=?`,[o.id,locator]);
+    await moveLinks({source:'youtube',locator},{source:'youtube',locator:o.id});
    }
    return o;
   }).finally(()=>looking.delete(id));

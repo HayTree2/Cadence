@@ -2,17 +2,18 @@
  // Streaming sign-in and import screen. Shown on first launch and from the Streaming tab.
  import {onMount} from 'svelte';
  import {Check,ChevronRight,ExternalLink,Heart,ListMusic,Minus} from '@lucide/svelte';
- import {desktop} from './library';
- import {loadAccounts,signOut,openPage,spotifyBegin,spotifyPoll,entriesFor,songsFor,soundcloudConnect,deezerConnect,appleLink,ytmusicLink,type ProviderId,type Account,type Entry,type DeviceLogin} from './streaming';
+ import {desktop,engine} from './library';
+ import {loadAccounts,signOut,openPage,spotifyBegin,spotifyPoll,entriesFor,songsFor,soundcloudConnect,deezerConnect,appleLink,ytmusicLink,ytmusicSignIn,ytmusicCancel,type ProviderId,type Account,type Entry,type DeviceLogin} from './streaming';
  import {saveList,type Loaded} from './importer';
+ import {marks} from './links.svelte';
 
  type Service={id:ProviderId,name:string,hosts:RegExp,mark:string,placeholder?:string,help?:string};
  const services:Service[]=[
-  {id:'spotify',name:'Spotify',hosts:/(^|\.)spotify\.com$/,mark:`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1DB954"/><g fill="none" stroke="#fff" stroke-linecap="round"><path d="M6.1 9.3c3.8-1.15 8.1-.8 11.7 1.05" stroke-width="2.1"/><path d="M6.7 12.6c3.2-.9 6.8-.6 9.7.95" stroke-width="1.75"/><path d="M7.2 15.6c2.6-.65 5.2-.4 7.4.85" stroke-width="1.4"/></g></svg>`},
-  {id:'ytmusic',name:'YouTube Music',hosts:/(^|\.)(youtube\.com|youtu\.be)$/,placeholder:'music.youtube.com/playlist?list=…',help:'Any public playlist or album',mark:`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#FF0033"/><circle cx="12" cy="12" r="7.3" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M10 8.9v6.2l5.4-3.1z" fill="#fff"/></svg>`},
-  {id:'soundcloud',name:'SoundCloud',hosts:/(^|\.)soundcloud\.com$/,placeholder:'soundcloud.com/your-name',help:'Your profile brings playlists, uploads and likes. One playlist works too.',mark:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#FF5500"/><path d="M13 16h3.9a2.5 2.5 0 0 0 .45-4.95 3.9 3.9 0 0 0-7.2-1.25" fill="none" stroke="#fff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.2 13.1v2.9M7.3 11.6v4.4M9.4 10.6v5.4" stroke="#fff" stroke-width="1.65" stroke-linecap="round"/></svg>`},
-  {id:'apple',name:'Apple Music',hosts:/(^|\.)music\.apple\.com$/,placeholder:'music.apple.com/us/playlist/…',help:'Any public playlist or album',mark:`<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="cadence-apple" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FA57C1"/><stop offset="1" stop-color="#FF2D55"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#cadence-apple)"/><g transform="translate(4.6 4.4) scale(.6)" fill="#fff"><path d="M9 18V5l12-2v13" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M9 5l12-2v4L9 9z"/><circle cx="6.6" cy="18" r="3.4"/><circle cx="18.6" cy="16" r="3.4"/></g></svg>`},
-  {id:'deezer',name:'Deezer',hosts:/(^|\.)deezer\.com$/,placeholder:'deezer.com/profile/…',help:'Your profile brings playlists and loved tracks. One playlist works too.',mark:`<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="cadence-deezer" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF5FA2"/><stop offset="1" stop-color="#8B2BFF"/></linearGradient></defs><rect width="24" height="24" rx="6" fill="url(#cadence-deezer)"/><g fill="#fff"><rect x="4" y="10.5" width="2.2" height="7.5" rx="1.1"/><rect x="7.4" y="7.6" width="2.2" height="10.4" rx="1.1"/><rect x="10.8" y="5" width="2.2" height="13" rx="1.1"/><rect x="14.2" y="8.4" width="2.2" height="9.6" rx="1.1"/><rect x="17.6" y="11.2" width="2.2" height="6.8" rx="1.1"/></g></svg>`},
+  {id:'spotify',name:'Spotify',hosts:/(^|\.)spotify\.com$/,mark:marks.spotify},
+  {id:'ytmusic',name:'YouTube Music',hosts:/(^|\.)(youtube\.com|youtu\.be)$/,placeholder:'music.youtube.com/playlist?list=…',help:'Any public playlist or album',mark:marks.ytmusic},
+  {id:'soundcloud',name:'SoundCloud',hosts:/(^|\.)soundcloud\.com$/,placeholder:'soundcloud.com/your-name',help:'Your profile brings playlists, uploads and likes. One playlist works too.',mark:marks.soundcloud},
+  {id:'apple',name:'Apple Music',hosts:/(^|\.)music\.apple\.com$/,placeholder:'music.apple.com/us/playlist/…',help:'Any public playlist or album',mark:marks.apple},
+  {id:'deezer',name:'Deezer',hosts:/(^|\.)deezer\.com$/,placeholder:'deezer.com/profile/…',help:'Your profile brings playlists and loved tracks. One playlist works too.',mark:marks.deezer},
  ];
 
  let {onboard=false,close,go,refresh}:{onboard?:boolean,close:()=>void,go:(id:string)=>void,refresh:()=>Promise<void>}=$props();
@@ -29,7 +30,7 @@
 
  let accounts=$state<Partial<Record<ProviderId,Account>>>({});
  let open=$state<ProviderId|null>(null);
- let view=$state<'intro'|'device'|'lists'|'loaded'|'importing'|'done'>('intro');
+ let view=$state<'intro'|'device'|'ytsignin'|'lists'|'loaded'|'importing'|'done'>('intro');
  let error=$state(''),busy=$state(false);
  let input=$state(''),picked=$state<ProviderId>();
  let entries=$state<Entry[]>([]);
@@ -48,6 +49,7 @@
  const words=$derived.by(()=>{
   const name=open&&accounts[open]?.name;
   if(view==='device')return {title:'Approve the code on Spotify',line:'Your browser opened spotify.com/pair. The code there should match this one.'};
+  if(view==='ytsignin')return {title:'Sign in to YouTube Music',line:'Sign in with your Google account in the window that opens. Cadence keeps the cookies so your songs play signed in.'};
   if(view==='lists')return {title:'Choose your playlists',line:name&&name!==current?.name?`${name} on ${current?.name}`:current?.name};
   if(view==='loaded')return {title:'Ready to import',line:`From ${current?.name}`};
   if(view==='importing')return {title:'Importing your songs',line:'Stay on this screen until it finishes.'};
@@ -69,7 +71,7 @@
  function clear(){
   error='';device=null;entries=[];chosen=new Set();loaded=null;progress=null;result=null;busy=false;cover='';
  }
- function back(){run++;halt=true;clear();view='intro'}
+ function back(){if(view==='ytsignin')void ytmusicCancel();run++;halt=true;clear();view='intro'}
  function choose(id:ProviderId){
   halt=true;open=id;clear();
   void showLists(id,++run);
@@ -115,6 +117,18 @@
   }
  }
  function openDevice(){if(device)void openPage(device.url)}
+ function startYoutubeMusic(){
+  const my=++run;halt=true;open='ytmusic';clear();view='ytsignin';busy=true;
+  void (async()=>{
+   try{
+    await ytmusicSignIn();
+    accounts=await loadAccounts();
+    if(my!==run)return;
+    busy=false;
+    await showLists('ytmusic',my);
+   }catch(e){if(my===run){busy=false;error=said(e)}}
+  })();
+ }
 
  async function connectLink(){
   const text=input.trim(),site=serviceOf(text),provider=site??picked;
@@ -147,9 +161,9 @@
  function again(){if(open&&accounts[open]&&!loaded)choose(open);else back()}
  async function out(){
   if(!open)return;
-  await signOut(open).catch(()=>{});
+  const failed=await signOut(open).then(()=>'',said);
   accounts=await loadAccounts();
-  back();
+  back();error=failed;
  }
  function toggle(key:string){
   const next=new Set(chosen);
@@ -219,6 +233,14 @@
      <strong class="code">{device.code}</strong>
      <p role="status">Waiting for your approval. The code works until {new Date(device.expires).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}.</p>
      <div class="row"><button class="primary" onclick={openDevice}>Open Spotify again<ExternalLink size={16}/></button><button class="tonal" onclick={back}>Cancel</button></div>
+    {:else if view==='ytsignin'}
+     {#if busy}
+      <p role="status">Finish signing in through the Google window. Your music opens here when you return.</p>
+      <div class="row"><button class="tonal" onclick={back}>Cancel</button></div>
+     {:else}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="row"><button class="primary" onclick={startYoutubeMusic}>Try again</button><button class="tonal" onclick={back}>Cancel</button></div>
+     {/if}
     {:else if view==='lists'}
      {#if entries.length}
       {#if entries.length>1}
@@ -256,6 +278,9 @@
      {#each linked as item (item.id)}
       <button class="account" onclick={()=>choose(item.id)}><span class="logo">{@html item.mark}</span><span class="who"><b class="cut">{accounts[item.id]?.name}</b><small>{item.name}</small></span><ChevronRight size={18}/></button>
      {/each}
+     {#if engine&&!accounts.ytmusic}
+      <button class="tonal wide ytmusic" onclick={startYoutubeMusic} disabled={busy}><span class="logo">{@html service('ytmusic').mark}</span>Sign in with YouTube Music</button>
+     {/if}
      {#if !accounts.spotify}
       <button class="primary wide spotify" onclick={()=>void spotifySignIn()} disabled={busy}><span class="logo">{@html service('spotify').mark}</span>{busy&&open==='spotify'?'Asking Spotify…':'Sign in with Spotify'}</button>
      {/if}
@@ -302,6 +327,9 @@
  .spotify .logo{width:24px;height:24px}
  .spotify .logo :global(circle){fill:currentColor}
  .spotify .logo :global(g){stroke:var(--accent)}
+ .ytmusic{display:flex;align-items:center;justify-content:center;gap:10px;background:var(--well);color:var(--text)}
+ .ytmusic .logo{width:24px;height:24px}
+ .panel>.wide.ytmusic{height:52px;border-radius:26px;font-size:16px}
 
  .account{justify-content:flex-start;gap:12px;height:64px;padding:0 16px;border-radius:var(--r-l);background:var(--well);color:var(--soft)}
  .who{flex:1;display:grid;min-width:0;color:var(--text)}

@@ -192,6 +192,16 @@ static void media() {
     CHECK(fs::exists(clip) && fs::exists(copy));
     drop_media(folder, copy);
     CHECK(!fs::exists(copy) && fs::exists(clip));
+    // What the page cannot show becomes a JPEG; what is no picture at all leaves nothing behind.
+    std::string dot("BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\1\0\0\0\1\0\0\0\1\0\x18", 29);
+    dot.resize(58);
+    const fs::path scan_ = root / "photo.TIF", fake = root / "fake.heic";
+    CHECK(write_file(scan_, dot) && write_file(fake, "text"));
+    const fs::path shown = keep_media(folder, scan_);
+    CHECK(shown.extension() == ".jpg" && read_file(shown).starts_with("\xff\xd8"));
+    CHECK(fails([&] { keep_media(folder, fake); }));
+    drop_media(folder, shown);
+    CHECK(fs::is_empty(folder) && fs::remove(scan_) && fs::remove(fake));
     CHECK(fs::remove(clip) && fs::remove(note) && fs::remove(folder) && fs::remove(root));
 }
 
@@ -344,6 +354,119 @@ static void system_audio() {
     }
 }
 
+static void youtube_fallback() {
+    // Refusal text is recognised regardless of case or apostrophe; ordinary failures are not.
+    CHECK(youtube_bot_check("ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies"));
+    CHECK(youtube_bot_check("Sign in to confirm you\xE2\x80\x99re not a bot"));
+    CHECK(youtube_bot_check("ERROR: [youtube] abc: CAPTCHA challenge"));
+    CHECK(!youtube_bot_check("ERROR: Video unavailable"));
+    CHECK(!youtube_bot_check("ERROR: Requested format is not available"));
+
+    std::vector<std::string> tried, visitors;
+    int freshCalls = 0;
+    auto fresh = [&] {
+        freshCalls++;
+        return "visitor-" + std::to_string(freshCalls);
+    };
+    long long until = 0;
+
+    // Success on the first client makes no more attempts.
+    auto success = [&](const YoutubeAttempt &attempt) -> YoutubeAnswer {
+        tried.push_back(attempt.client);
+        visitors.push_back(attempt.visitor);
+        return {true, "sound", ""};
+    };
+    CHECK(youtube_try_clients(success, fresh, 1000, until) == "sound");
+    CHECK((tried == std::vector<std::string>{"visionos"}) && visitors == std::vector<std::string>{""} && freshCalls == 0 && until == 0);
+
+    // Bot refusals rotate through the clients, asking for fresh visitor data each time.
+    tried.clear();
+    visitors.clear();
+    freshCalls = 0;
+    auto refuseFirstTwo = [&](const YoutubeAttempt &attempt) -> YoutubeAnswer {
+        tried.push_back(attempt.client);
+        visitors.push_back(attempt.visitor);
+        if (attempt.client == "visionos" || attempt.client == "android_vr") return {false, "", "Sign in to confirm you're not a bot"};
+        return {true, "sound", ""};
+    };
+    CHECK(youtube_try_clients(refuseFirstTwo, fresh, 1000, until) == "sound");
+    CHECK((tried == std::vector<std::string>{"visionos", "android_vr", "tv"}));
+    CHECK((visitors == std::vector<std::string>{"", "visitor-1", "visitor-2"}));
+    CHECK(freshCalls == 2 && until == 0);
+
+    // When every client is refused the shared cooldown starts for three minutes.
+    tried.clear();
+    visitors.clear();
+    freshCalls = 0;
+    until = 0;
+    auto refuseAll = [&](const YoutubeAttempt &attempt) -> YoutubeAnswer {
+        tried.push_back(attempt.client);
+        visitors.push_back(attempt.visitor);
+        return {false, "", "ERROR: Sign in to confirm you\xE2\x80\x99re not a bot"};
+    };
+    bool refused = false;
+    try { youtube_try_clients(refuseAll, fresh, 1000, until); } catch (const Fail &error) { refused = std::string(error.what()).find("YouTube bot check: try again in 180s") != std::string::npos; }
+    CHECK(refused && until == 1180 && freshCalls == 3);
+    CHECK((tried == std::vector<std::string>{"visionos", "android_vr", "tv", ""}));
+    CHECK((visitors == std::vector<std::string>{"", "visitor-1", "visitor-2", "visitor-3"}));
+
+    // During cooldown no client or visitor is asked again.
+    int coldCalls = 0;
+    auto never = [&](const YoutubeAttempt &) -> YoutubeAnswer {
+        coldCalls++;
+        return {true, "sound", ""};
+    };
+    bool cooling = false;
+    until = 1180;
+    try { youtube_try_clients(never, fresh, 1050, until); } catch (const Fail &error) { cooling = std::string(error.what()).find("YouTube bot check: try again in 130s") != std::string::npos; }
+    CHECK(cooling && coldCalls == 0 && until == 1180);
+
+    // If fresh visitor data cannot be fetched, the next client is still tried.
+    tried.clear();
+    visitors.clear();
+    until = 0;
+    int askedForVisitor = 0;
+    auto freshOnce = [&] {
+        askedForVisitor++;
+        if (askedForVisitor == 1) throw Fail("YouTube visitor request failed");
+        return std::string("visitor-ok");
+    };
+    auto failThenSucceed = [&](const YoutubeAttempt &attempt) -> YoutubeAnswer {
+        tried.push_back(attempt.client);
+        visitors.push_back(attempt.visitor);
+        if (attempt.client == "visionos") return {false, "", "not a bot"};
+        if (attempt.client == "android_vr") return {false, "", "Sign in to confirm you're not a bot"};
+        return {true, "sound", ""};
+    };
+    CHECK(youtube_try_clients(failThenSucceed, freshOnce, 1000, until) == "sound");
+    CHECK((tried == std::vector<std::string>{"visionos", "tv"}) && (visitors == std::vector<std::string>{"", "visitor-ok"}));
+
+    // An ordinary failure from the quick client keeps the old single fallback to yt-dlp's default.
+    tried.clear();
+    visitors.clear();
+    freshCalls = 0;
+    until = 0;
+    auto ordinary = [&](const YoutubeAttempt &attempt) -> YoutubeAnswer {
+        tried.push_back(attempt.client);
+        visitors.push_back(attempt.visitor);
+        if (attempt.client == "visionos") return {false, "", "ERROR: network unreachable"};
+        return {true, "sound", ""};
+    };
+    CHECK(youtube_try_clients(ordinary, fresh, 1000, until) == "sound");
+    CHECK((tried == std::vector<std::string>{"visionos", ""}) && (visitors == std::vector<std::string>{"", ""}));
+    CHECK(freshCalls == 0 && until == 0);
+
+    // Two songs at once: one that fails for another reason does not end the wait the other began.
+    std::atomic<long long> wait{0};
+    youtube_settle(wait, false, 1000, 1180);
+    CHECK(wait == 1180);
+    youtube_settle(wait, false, 1001, 0);
+    youtube_settle(wait, false, 1001, 1100);
+    CHECK(wait == 1180);
+    youtube_settle(wait, true, 1001, 0);
+    CHECK(wait == 0);
+}
+
 static void streams() {
     const json s = parse_stream("213.4\nA title\r\nof two lines\nNA\nhttps://example.com/a?expire=5\n");
     CHECK(text(s, "title") == "A title of two lines" && text(s, "artist").empty() && s["duration"] == 213 && text(s, "url") == "https://example.com/a?expire=5");
@@ -352,6 +475,14 @@ static void streams() {
     CHECK(text(both, "title") == "Title" && text(both, "artist") == "Artist" && text(both, "url") == "https://example.com/sound" && text(both, "picture") == "https://example.com/picture");
     CHECK(fails([] { parse_stream("213\nTitle\nArtist"); }));
     CHECK(fails([] { youtube_cached_file("..\\..\\secret"); }));
+    CHECK(youtube_kept_file("..\\..\\secret").empty() && youtube_kept_file("neverheard0").empty());
+    CHECK(fails([] { keep_sound("..\\x", "mp3", {"https://cf-media.sndcdn.com/a"}); }));
+    for (const char *url : {"http://cf-media.sndcdn.com/a", "https://example.com/.sndcdn.com", "https://evilsndcdn.com/a", "https://a@127.0.0.1/.sndcdn.com"})
+        CHECK(fails([&] { keep_sound("neverheard0", "mp3", {url}); }));
+    // A program started ahead waits for its input, and a failing one says why.
+    const auto sorter = start("C:/Windows/System32/sort.exe", {});
+    CHECK(sorter("b\r\na\r\n") == "a\r\nb\r\n");
+    CHECK(run("C:/Windows/System32/sort.exe", {}).empty());
 }
 
 static std::string bytes(std::string_view hexes) {
@@ -424,6 +555,24 @@ static void bitrates() {
     audio_quality(364);
     take(*playing, 48000);
     CHECK((bytes - low) > low * 5);
+    // A 10 kHz tone is gone at 120 kbps, back at once at 364, and a change leaves no click.
+    std::vector<float> high;
+    for (unsigned i = 0; i < 48000; i++) for (int side = 0; side < 2; side++) high.push_back(.2f * std::sin(2 * PI * 10000 * (float)i / 48000));
+    auto tone = with_bitrate(std::make_unique<Samples>(2, high));
+    const auto loudest = [&] {
+        float most = 0;
+        for (const float x : take(*tone, 4800)) most = std::max(most, std::abs(x));
+        return most;
+    };
+    audio_quality(120);
+    loudest();
+    CHECK(loudest() < .01f);
+    audio_quality(364);
+    const float back = loudest();
+    CHECK(back > .18f && back < .25f);
+    audio_quality(120);
+    CHECK(loudest() < .25f && loudest() < .01f);
+    audio_quality(364);
     playing->seek(2);
     CHECK(std::abs((double)everything(*playing).size() / 2 / 48000 - (48000 * 3 / 44100. - 2)) < .01);
 }
@@ -526,7 +675,7 @@ static void lists() {
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
-    struct { const char *name; void (*run)(); } all[] = {{"effects", effects}, {"equalizer", equalizer}, {"scanner", scanner}, {"lyrics and Last.fm", words}, {"media", media}, {"window drag", drag}, {"system audio", system_audio}, {"moved start", moved_start}, {"bitrates", bitrates}, {"streams", streams}, {"updates", updates}, {"levels", levels}, {"lists", lists}};
+    struct { const char *name; void (*run)(); } all[] = {{"effects", effects}, {"equalizer", equalizer}, {"scanner", scanner}, {"lyrics and Last.fm", words}, {"media", media}, {"window drag", drag}, {"system audio", system_audio}, {"moved start", moved_start}, {"bitrates", bitrates}, {"streams", streams}, {"youtube fallback", youtube_fallback}, {"updates", updates}, {"levels", levels}, {"lists", lists}};
     for (auto &t : all) {
         try { t.run(); } catch (const std::exception &e) { printf("FAILED %s: %s\n", t.name, e.what()); return 1; }
         printf("ok  %s\n", t.name);

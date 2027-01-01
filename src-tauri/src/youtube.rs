@@ -3,7 +3,7 @@
 //! request; on Android the bundled Python build from youtubedl-android is called
 //! through `ytdl.rs`. Nothing here needs a YouTube API key.
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 #[cfg(not(target_os = "android"))]
 use sha2::{Digest, Sha256};
 use std::{
@@ -11,7 +11,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
         Arc, Mutex, OnceLock,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -26,6 +26,9 @@ const RELEASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download
 static INSTALL: Mutex<()> = Mutex::new(());
 #[cfg(not(target_os = "android"))]
 static UPDATED: AtomicBool = AtomicBool::new(false);
+// Process-local cooldown (unix seconds) after YouTube refuses every client on this connection.
+static BOT_UNTIL: AtomicU64 = AtomicU64::new(0);
+const BOT_COOLDOWN: u64 = 180;
 // Stream URLs are tied to this machine's IP and expire after a few hours. They are
 // cached in memory and on disk (valid until their `expire=` timestamp) so replays and
 // prefetched tracks never run yt-dlp again. `fresh` bypasses both when a player
@@ -185,6 +188,140 @@ pub(crate) fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+fn last_line(text: &str) -> String {
+    text.lines().last().unwrap_or("Command failed").trim().to_string()
+}
+fn bot_check(error: &str) -> bool {
+    let said = error.to_lowercase();
+    said.contains("not a bot") || said.contains("captcha")
+}
+fn gone(error: &str) -> bool {
+    ["Private video", "has been removed", "been terminated", "available in your country"]
+        .iter()
+        .any(|sign| error.contains(sign))
+}
+fn bot_message(seconds: u64) -> String {
+    format!("YouTube bot check: try again in {seconds}s (YouTube is refusing this connection)")
+}
+
+struct YoutubeAttempt {
+    client: &'static str,
+    visitor: String,
+}
+struct YoutubeAnswer {
+    ok: bool,
+    output: Vec<u8>,
+    error: String,
+}
+
+/// Tries visionos, android_vr, tv and yt-dlp's default in order. Bot refusals ask for fresh
+/// visitor data on the next client; ordinary failures keep the old single default fallback.
+fn try_clients<C, F>(
+    call: &C,
+    fresh: &mut F,
+    now: u64,
+    until: &mut u64,
+) -> Result<Vec<u8>, String>
+where
+    C: Fn(&YoutubeAttempt) -> YoutubeAnswer,
+    F: FnMut() -> Result<String, String>,
+{
+    if *until > now {
+        return Err(bot_message(*until - now));
+    }
+    const CLIENTS: [&str; 4] = ["visionos", "android_vr", "tv", ""];
+    let mut refused = false;
+    for (i, client) in CLIENTS.iter().copied().enumerate() {
+        let mut attempt = YoutubeAttempt {
+            client,
+            visitor: String::new(),
+        };
+        if refused {
+            match fresh() {
+                Ok(value) if !value.is_empty() => attempt.visitor = value,
+                _ => continue,
+            }
+        }
+        let answer = call(&attempt);
+        if answer.ok {
+            *until = 0;
+            return Ok(answer.output);
+        }
+        if bot_check(&answer.error) {
+            refused = true;
+            continue;
+        }
+        if gone(&answer.error) {
+            return Err(last_line(&answer.error));
+        }
+        if i == 0 {
+            let second = call(&YoutubeAttempt {
+                client: "",
+                visitor: String::new(),
+            });
+            if second.ok {
+                *until = 0;
+                return Ok(second.output);
+            }
+            if bot_check(&second.error) {
+                *until = now + BOT_COOLDOWN;
+                return Err(bot_message(BOT_COOLDOWN));
+            }
+            return Err(format!(
+                "{} (fallback: {})",
+                last_line(&answer.error),
+                last_line(&second.error)
+            ));
+        }
+        return Err(last_line(&answer.error));
+    }
+    *until = now + BOT_COOLDOWN;
+    Err(bot_message(BOT_COOLDOWN))
+}
+
+/// Only a song that plays ends the wait. One that failed for another reason knows nothing of a
+/// wait that began meanwhile, and so leaves it.
+fn settle(wait: &AtomicU64, played: bool, now: u64, until: u64) {
+    if played {
+        wait.store(0, Ordering::Relaxed);
+    } else if until > now {
+        wait.fetch_max(until, Ordering::Relaxed);
+    }
+}
+
+/// Fetches a fresh visitor id from YouTube's own visitor endpoint.
+fn fresh_visitor() -> Result<String, String> {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let mut response = ureq::post("https://www.youtube.com/youtubei/v1/visitor_id")
+        .config()
+        .timeout_global(Some(Duration::from_secs(8)))
+        .http_status_as_error(false)
+        .build()
+        .header("Content-Type", "application/json")
+        .header("Origin", "https://www.youtube.com")
+        .header("Referer", "https://www.youtube.com/")
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+        )
+        .send(r#"{"context":{"client":{"clientName":"WEB","clientVersion":"2.20260701.00.00","hl":"en","gl":"US"}}}"#)
+        .map_err(|e| e.to_string())?;
+    if response.status().as_u16() != 200 {
+        return Err("YouTube visitor request failed".into());
+    }
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| e.to_string())?;
+    let data: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    data["responseContext"]["visitorData"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .map(String::from)
+        .ok_or_else(|| "YouTube visitor request failed".into())
+}
+
 #[cfg(not(target_os = "android"))]
 fn command(program: &Path) -> Command {
     #[allow(unused_mut)]
@@ -318,36 +455,84 @@ fn attempt(exe: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
     c.args(args)
         .args(["--socket-timeout", "20", "--encoding", "utf-8", "--"])
         .arg(target);
-    output(&mut c)
+    let out = c.output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(out.stdout);
+    }
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    Err(if text.trim().is_empty() {
+        "Command failed".into()
+    } else {
+        text
+    })
 }
 
+fn cookies_file(dir: &Path) -> PathBuf {
+    dir.join("youtube-cookies.txt")
+}
+fn auth_cookies(jar: &str) -> bool {
+    let login = jar.contains("\tLOGIN_INFO\t");
+    let sapisid = jar.contains("\tSAPISID\t") || jar.contains("\t__Secure-3PAPISID\t") || jar.contains("\tSAPISID1P\t");
+    login && sapisid
+}
+
+/// Runs yt-dlp with its full stderr kept so bot-check errors can be classified.
 #[cfg(not(target_os = "android"))]
-pub(crate) fn retrying(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+fn retrying_raw(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
     let exe = install(dir)?;
-    match attempt(&exe, args, target) {
+    let mut owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let file = cookies_file(dir);
+    if file.exists() {
+        owned.push("--cookies".into());
+        owned.push(file.to_string_lossy().into_owned());
+    }
+    let full: Vec<&str> = owned.iter().map(String::as_str).collect();
+    match attempt(&exe, &full, target) {
         Ok(out) => Ok(out),
-        // YouTube changes break old releases, so update once per session and retry.
-        Err(error) if !UPDATED.swap(true, Ordering::Relaxed) => {
-            output(command(&exe).args(["--ignore-config", "-U"])).map_err(|_| error)?;
-            attempt(&exe, args, target)
+        Err(error) => {
+            if bot_check(&error) || gone(&error) {
+                return Err(error);
+            }
+            // YouTube changes break old releases, so update once per session and retry.
+            if UPDATED.swap(true, Ordering::Relaxed) {
+                return Err(error);
+            }
+            output(command(&exe).args(["--ignore-config", "-U"])).map_err(|_| error.clone())?;
+            attempt(&exe, &full, target)
         }
-        Err(error) => Err(error),
     }
 }
 
 /// Android runs the Python build bundled in the APK, so there is no binary to install.
 #[cfg(target_os = "android")]
-pub(crate) fn retrying(_dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
-    let mut full: Vec<&str> = args.to_vec();
-    full.extend([
-        "--socket-timeout",
-        "20",
-        "--encoding",
-        "utf-8",
-        "--",
-        target,
+fn retrying_raw(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+    let mut owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let file = cookies_file(dir);
+    if file.exists() {
+        owned.push("--cookies".into());
+        owned.push(file.to_string_lossy().into_owned());
+    }
+    owned.extend([
+        "--socket-timeout".into(),
+        "20".into(),
+        "--encoding".into(),
+        "utf-8".into(),
+        "--".into(),
+        target.to_string(),
     ]);
+    let full: Vec<&str> = owned.iter().map(String::as_str).collect();
     crate::ytdl::run(&full)
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn retrying(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+    retrying_raw(dir, args, target).map_err(|error| last_line(&error))
+}
+
+/// Android's bundled downloader, with errors reduced to their last line as before.
+#[cfg(target_os = "android")]
+pub(crate) fn retrying(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
+    retrying_raw(dir, args, target).map_err(|error| last_line(&error))
 }
 
 fn run(dir: &Path, target: &str) -> Result<Found, String> {
@@ -467,21 +652,46 @@ fn parse_stream(raw: &[u8]) -> Result<Stream, String> {
 // only offers HLS, filtered out below), then visionos, taking ~15 s per song on the
 // Android emulator. Asking for visionos up front resolves in ~4 s; the default order
 // stays as a fallback in `resolve` in case the client name ever stops working.
-const FAST_CLIENT: [&str; 2] = ["--extractor-args", "youtube:player_client=visionos"];
-
 fn resolve(dir: &Path, id: &str, args: &[&str]) -> Result<Stream, String> {
     let target = format!("https://www.youtube.com/watch?v={id}");
-    let fast: Vec<&str> = FAST_CLIENT
-        .iter()
-        .copied()
-        .chain(args.iter().copied())
-        .collect();
-    match retrying(dir, &fast, &target).and_then(|out| parse_stream(&out)) {
-        Ok(stream) => Ok(stream),
-        Err(error) => retrying(dir, args, &target)
-            .and_then(|out| parse_stream(&out))
-            .map_err(|fallback| format!("{error} (fallback: {fallback})")),
-    }
+    let call = |attempt: &YoutubeAttempt| -> YoutubeAnswer {
+        let mut extractor = String::from("youtube:");
+        if !attempt.client.is_empty() {
+            extractor.push_str("player_client=");
+            extractor.push_str(attempt.client);
+        }
+        if !attempt.visitor.is_empty() {
+            if !extractor.ends_with(':') {
+                extractor.push(';');
+            }
+            extractor.push_str("visitor_data=");
+            extractor.push_str(&attempt.visitor);
+        }
+        let mut full: Vec<&str> = Vec::new();
+        if !attempt.client.is_empty() || !attempt.visitor.is_empty() {
+            full.push("--extractor-args");
+            full.push(&extractor);
+        }
+        full.extend_from_slice(args);
+        match retrying_raw(dir, &full, &target) {
+            Ok(output) => YoutubeAnswer {
+                ok: true,
+                output,
+                error: String::new(),
+            },
+            Err(error) => YoutubeAnswer {
+                ok: false,
+                output: Vec::new(),
+                error,
+            },
+        }
+    };
+    let now = now_secs();
+    let mut until = BOT_UNTIL.load(Ordering::Relaxed);
+    let mut fresh = || fresh_visitor();
+    let result = try_clients(&call, &mut fresh, now, &mut until);
+    settle(&BOT_UNTIL, result.is_ok(), now, until);
+    parse_stream(&result?)
 }
 
 #[tauri::command]
@@ -535,6 +745,61 @@ pub async fn youtube_video(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn youtube_cookie_status(app: AppHandle) -> bool {
+    let Ok(dir) = app.path().app_local_data_dir() else {
+        return false;
+    };
+    fs::read_to_string(cookies_file(&dir))
+        .map(|jar| auth_cookies(&jar))
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn youtube_cookie_header(app: AppHandle) -> Result<Value, String> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let jar = fs::read_to_string(cookies_file(&dir))
+        .map_err(|_| "Sign in to YouTube Music first.".to_string())?;
+    if !auth_cookies(&jar) {
+        return Err("Sign in to YouTube Music first.".into());
+    }
+    let mut cookie = String::new();
+    let mut sapisid = String::new();
+    for line in jar.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 7 || !parts[0].contains("youtube.com") {
+            continue;
+        }
+        let (name, value) = (parts[5], parts[6]);
+        if name == "SAPISID"
+            || (sapisid.is_empty() && (name == "__Secure-3PAPISID" || name == "SAPISID1P"))
+        {
+            sapisid = value.to_string();
+        }
+        if !cookie.is_empty() {
+            cookie.push_str("; ");
+        }
+        cookie.push_str(name);
+        cookie.push('=');
+        cookie.push_str(value);
+    }
+    if cookie.is_empty() || sapisid.is_empty() {
+        return Err("Your YouTube sign-in has expired. Sign in again.".into());
+    }
+    Ok(json!({ "cookie": cookie, "sapisid": sapisid }))
+}
+
+#[tauri::command]
+pub fn youtube_forget_cookies(app: AppHandle) -> Result<(), String> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let _ = fs::remove_file(cookies_file(&dir));
+    Ok(())
 }
 
 // ---- session audio cache ---------------------------------------------------------
@@ -706,4 +971,165 @@ pub async fn youtube_cached_audio(
     .await
     .map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    fn answer(ok: bool, output: &str, error: &str) -> YoutubeAnswer {
+        YoutubeAnswer {
+            ok,
+            output: output.as_bytes().to_vec(),
+            error: error.into(),
+        }
+    }
+
+    #[test]
+    fn bot_errors_are_classified() {
+        assert!(bot_check("ERROR: Sign in to confirm you're not a bot"));
+        assert!(bot_check("Sign in to confirm you\u{2019}re not a bot"));
+        assert!(bot_check("ERROR: CAPTCHA required"));
+        assert!(!bot_check("ERROR: Video unavailable"));
+        assert!(!bot_check("ERROR: Requested format is not available"));
+    }
+
+    #[test]
+    fn success_stops_after_the_first_client() {
+        let seen = RefCell::new(Vec::new());
+        let call = |attempt: &YoutubeAttempt| {
+            seen.borrow_mut()
+                .push((attempt.client, attempt.visitor.clone()));
+            answer(true, "sound", "")
+        };
+        let fresh_calls = Cell::new(0);
+        let mut fresh = || {
+            fresh_calls.set(fresh_calls.get() + 1);
+            Ok("visitor".to_string())
+        };
+        let mut until = 0;
+        assert_eq!(
+            try_clients(&call, &mut fresh, 1000, &mut until).unwrap(),
+            b"sound"
+        );
+        assert_eq!(*seen.borrow(), vec![("visionos", String::new())]);
+        assert_eq!(fresh_calls.get(), 0);
+        assert_eq!(until, 0);
+    }
+
+    #[test]
+    fn bot_refusals_rotate_clients_and_refresh_visitor() {
+        let seen = RefCell::new(Vec::new());
+        let call = |attempt: &YoutubeAttempt| {
+            seen.borrow_mut()
+                .push((attempt.client, attempt.visitor.clone()));
+            if attempt.client == "visionos" || attempt.client == "android_vr" {
+                answer(false, "", "Sign in to confirm you're not a bot")
+            } else {
+                answer(true, "sound", "")
+            }
+        };
+        let fresh_calls = Cell::new(0);
+        let mut fresh = || {
+            fresh_calls.set(fresh_calls.get() + 1);
+            Ok(format!("visitor-{}", fresh_calls.get()))
+        };
+        let mut until = 0;
+        assert_eq!(
+            try_clients(&call, &mut fresh, 1000, &mut until).unwrap(),
+            b"sound"
+        );
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                ("visionos", String::new()),
+                ("android_vr", "visitor-1".into()),
+                ("tv", "visitor-2".into())
+            ]
+        );
+        assert_eq!(fresh_calls.get(), 2);
+        assert_eq!(until, 0);
+    }
+
+    #[test]
+    fn full_refusal_starts_and_uses_the_cooldown() {
+        let seen = RefCell::new(Vec::new());
+        let call = |attempt: &YoutubeAttempt| {
+            seen.borrow_mut()
+                .push((attempt.client, attempt.visitor.clone()));
+            answer(false, "", "Sign in to confirm you\u{2019}re not a bot")
+        };
+        let fresh_calls = Cell::new(0);
+        let mut fresh = || {
+            fresh_calls.set(fresh_calls.get() + 1);
+            Ok(format!("visitor-{}", fresh_calls.get()))
+        };
+        let mut until = 0;
+        let error = try_clients(&call, &mut fresh, 1000, &mut until).unwrap_err();
+        assert!(error.contains("YouTube bot check: try again in 180s"));
+        assert_eq!(until, 1180);
+        assert_eq!(fresh_calls.get(), 3);
+        assert_eq!(
+            seen.borrow().iter().map(|entry| entry.0).collect::<Vec<_>>(),
+            vec!["visionos", "android_vr", "tv", ""]
+        );
+
+        let cold_calls = Cell::new(0);
+        let never = |_: &YoutubeAttempt| {
+            cold_calls.set(cold_calls.get() + 1);
+            answer(true, "sound", "")
+        };
+        let later_fresh = Cell::new(0);
+        let mut no_fresh = || {
+            later_fresh.set(later_fresh.get() + 1);
+            Ok("never".to_string())
+        };
+        let error = try_clients(&never, &mut no_fresh, 1050, &mut until).unwrap_err();
+        assert!(error.contains("YouTube bot check: try again in 130s"));
+        assert_eq!(cold_calls.get(), 0);
+        assert_eq!(later_fresh.get(), 0);
+        assert_eq!(until, 1180);
+    }
+
+    #[test]
+    fn another_failure_keeps_the_cooldown() {
+        let wait = AtomicU64::new(0);
+        settle(&wait, false, 1000, 1180);
+        settle(&wait, false, 1001, 0);
+        settle(&wait, false, 1001, 1100);
+        assert_eq!(wait.load(Ordering::Relaxed), 1180);
+        settle(&wait, true, 1001, 0);
+        assert_eq!(wait.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn ordinary_failure_falls_back_to_default_once() {
+        let seen = RefCell::new(Vec::new());
+        let call = |attempt: &YoutubeAttempt| {
+            seen.borrow_mut()
+                .push((attempt.client, attempt.visitor.clone()));
+            if attempt.client == "visionos" {
+                answer(false, "", "ERROR: network unreachable")
+            } else {
+                answer(true, "sound", "")
+            }
+        };
+        let fresh_calls = Cell::new(0);
+        let mut fresh = || {
+            fresh_calls.set(fresh_calls.get() + 1);
+            Ok("visitor".to_string())
+        };
+        let mut until = 0;
+        assert_eq!(
+            try_clients(&call, &mut fresh, 1000, &mut until).unwrap(),
+            b"sound"
+        );
+        assert_eq!(
+            *seen.borrow(),
+            vec![("visionos", String::new()), ("", String::new())]
+        );
+        assert_eq!(fresh_calls.get(), 0);
+        assert_eq!(until, 0);
+    }
 }

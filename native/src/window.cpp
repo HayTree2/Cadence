@@ -10,6 +10,8 @@
 #include <shobjidl.h>
 #include <wrl.h>
 #include <algorithm>
+#include <chrono>
+#include <fstream>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -114,8 +116,8 @@ static std::string answer(const std::string &cmd, const json &args) {
         fs::path file;
         // A direct file path (a downloaded YouTube song) instead of a library row.
         if (action == "load") file = at(args, "path").is_string() ? fs::path(wide(words(args, "path"))) : song_path(args.at("id").get<int64_t>());
-        const bool cached = action == "load" && at(args, "path").is_string() &&
-            file.parent_path() == local() / "audio" && file.filename().native().ends_with(L"-a.m4a");
+        // Every one of those goes through the chosen bitrate: from YouTube, from SoundCloud, or kept offline.
+        const bool cached = action == "load" && at(args, "path").is_string();
         return dump(play(action, file, at(args, "value").is_number() ? args["value"].get<double>() : 0, at(args, "fade").is_number() ? args["fade"].get<double>() : 0, cached));
     }
     if (cmd == "effects") {
@@ -144,11 +146,17 @@ static std::string answer(const std::string &cmd, const json &args) {
     if (cmd == "youtube_audio") return dump(youtube_audio(words(args, "id"), set(args, "fresh")));
     if (cmd == "youtube_video") return dump(youtube_video(words(args, "id"), set(args, "fresh")));
     if (cmd == "youtube_cached_file") return dump(narrow(youtube_cached_file(words(args, "id"))));
+    if (cmd == "youtube_cookie_status") return dump(youtube_has_cookies());
+    if (cmd == "youtube_cookie_header") return dump(youtube_cookie_header());
+    if (cmd == "youtube_sign_in") return dump(youtube_sign_in());
+    if (cmd == "youtube_cancel_sign_in") return youtube_cancel_sign_in(), "null";
+    if (cmd == "youtube_forget_cookies") return youtube_forget_cookies(), "null";
+    if (cmd == "keep_sound") return dump(narrow(keep_sound(words(args, "id"), words(args, "kind"), args.at("parts").get<std::vector<std::string>>())));
     if (cmd == "downloads") return dump(downloads_list());
     if (cmd == "download_track") return download_track(words(args, "media"), words(args, "video")), "null";
     if (cmd == "delete_download") return delete_download(words(args, "media")), "null";
     if (cmd == "download_file") return dump(download_file(words(args, "media")));
-    if (cmd == "reset_audio_cache") return clear_audio_cache(), "null";
+    if (cmd == "reset_audio_cache") return youtube_ready(), "null";
     if (cmd == "audio_quality") return audio_quality(args.at("limit").get<int>()), "null";
     if (cmd == "lyrics") {
         const fs::path file = wide(text(args, "path"));
@@ -255,6 +263,7 @@ static const wchar_t *kind_of(const std::string &name) {
     static const std::map<std::string, const wchar_t *> kinds{
         {".html", L"text/html"}, {".js", L"text/javascript"}, {".css", L"text/css"}, {".svg", L"image/svg+xml"}, {".woff2", L"font/woff2"},
         {".jpg", L"image/jpeg"}, {".jpeg", L"image/jpeg"}, {".png", L"image/png"}, {".gif", L"image/gif"}, {".webp", L"image/webp"},
+        {".jfif", L"image/jpeg"}, {".apng", L"image/apng"}, {".avif", L"image/avif"}, {".bmp", L"image/bmp"}, {".ico", L"image/x-icon"},
         {".mp4", L"video/mp4"}, {".m4v", L"video/mp4"}, {".mov", L"video/quicktime"}, {".webm", L"video/webm"}, {".m4a", L"audio/mp4"}};
     const auto dot = name.rfind('.');
     const auto found = dot == name.npos ? kinds.end() : kinds.find(lower(name.substr(dot)));
@@ -405,6 +414,7 @@ static void fit() {
 static void start(ICoreWebView2Controller *made) {
     controller = made;
     controller->get_CoreWebView2(&page);
+    if (UINT32 process = 0; SUCCEEDED(page->get_BrowserProcessId(&process))) page_sound(process);
     if (ComPtr<ICoreWebView2Controller2> c; SUCCEEDED(controller.As(&c))) c->put_DefaultBackgroundColor({255, 0x0f, 0x0d, 0x0e});
     if (ComPtr<ICoreWebView2Controller4> c; SUCCEEDED(controller.As(&c))) c->put_AllowExternalDrop(FALSE);
     ComPtr<ICoreWebView2Settings> settings;
@@ -554,7 +564,6 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         }
         case WM_DESTROY:
             if (controller) controller->Close();
-            clear_audio_cache();
             PostQuitMessage(0);
             return 0;
     }
@@ -570,8 +579,7 @@ static LRESULT CALLBACK handle_edge(HWND hwnd, UINT message, WPARAM w, LPARAM l)
 
 int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int show) {
     if (FAILED(OleInitialize(nullptr))) return 1;
-    // Downloaded songs never outlive the run they were made in.
-    clear_audio_cache();
+    tidy_audio_cache();
     std::error_code none;
     fs::create_directories(local(), none);
     emit = [](const std::string &event, const json &payload) { tell(dump({{"event", event}, {"payload", payload}})); };

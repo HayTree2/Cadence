@@ -106,51 +106,67 @@ static std::string drain(HANDLE pipe) {
     return out;
 }
 
-std::string run(const fs::path &program, const std::vector<std::string> &args) {
+std::function<std::string(const std::string &)> start(const fs::path &program, const std::vector<std::string> &args, std::string *report) {
     std::wstring line;
     quote(line, program.native());
     for (auto &a : args) quote(line, wide(a));
     SECURITY_ATTRIBUTES shared{sizeof shared, nullptr, TRUE};
-    Handle out_read, out_write, err_read, err_write, none;
-    if (!CreatePipe(&out_read.h, &out_write.h, &shared, 0) || !CreatePipe(&err_read.h, &err_write.h, &shared, 0))
+    struct Ours { Handle out, err, in, process; };
+    const auto ours = std::make_shared<Ours>();
+    Handle out_write, err_write, in_read;
+    if (!CreatePipe(&ours->out.h, &out_write.h, &shared, 0) || !CreatePipe(&ours->err.h, &err_write.h, &shared, 0) || !CreatePipe(&in_read.h, &ours->in.h, &shared, 0))
         throw Fail("Could not start a helper program");
-    SetHandleInformation(out_read.h, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(err_read.h, HANDLE_FLAG_INHERIT, 0);
-    none.h = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &shared, OPEN_EXISTING, 0, nullptr);
+    for (HANDLE mine : {ours->out.h, ours->err.h, ours->in.h}) SetHandleInformation(mine, HANDLE_FLAG_INHERIT, 0);
     // Several can start at once, so each is given only its own pipes.
-    HANDLE given[] = {out_write.h, err_write.h, none.h};
+    HANDLE given[] = {out_write.h, err_write.h, in_read.h};
     SIZE_T size = 0;
     InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
     std::vector<char> memory(size);
     auto list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(memory.data());
     if (!InitializeProcThreadAttributeList(list, 1, 0, &size)) throw Fail("Could not start a helper program");
     UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, given, sizeof given, nullptr, nullptr);
-    STARTUPINFOEXW start{};
-    start.StartupInfo.cb = sizeof start;
-    start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    start.StartupInfo.hStdOutput = out_write.h;
-    start.StartupInfo.hStdError = err_write.h;
-    start.StartupInfo.hStdInput = none.h;
-    start.lpAttributeList = list;
+    STARTUPINFOEXW info{};
+    info.StartupInfo.cb = sizeof info;
+    info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    info.StartupInfo.hStdOutput = out_write.h;
+    info.StartupInfo.hStdError = err_write.h;
+    info.StartupInfo.hStdInput = in_read.h;
+    info.lpAttributeList = list;
     PROCESS_INFORMATION made{};
     BOOL ok = CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, TRUE,
-                             CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &start.StartupInfo, &made);
+                             CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &info.StartupInfo, &made);
     DeleteProcThreadAttributeList(list);
     if (!ok) throw Fail("Could not start " + narrow(program.filename()));
-    Handle process{made.hProcess}, thread{made.hThread};
-    out_write.close();
-    err_write.close();
-    std::string errors;
-    std::thread reader([&] { errors = drain(err_read.h); });
-    std::string output = drain(out_read.h);
-    reader.join();
-    WaitForSingleObject(process.h, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(process.h, &code);
-    if (code == 0) return output;
-    auto lines = split(trim(errors), '\n');
-    std::string last = trim(lines.back());
-    throw Fail(last.empty() ? "Command failed" : last);
+    CloseHandle(made.hThread);
+    ours->process.h = made.hProcess;
+    return [ours, report](const std::string &input) {
+        DWORD wrote = 0;
+        if (!input.empty()) WriteFile(ours->in.h, input.data(), (DWORD)input.size(), &wrote, nullptr);
+        ours->in.close();
+        std::string errors;
+        std::thread reader([&] { errors = drain(ours->err.h); });
+        std::string output = drain(ours->out.h);
+        reader.join();
+        WaitForSingleObject(ours->process.h, INFINITE);
+        DWORD code = 1;
+        GetExitCodeProcess(ours->process.h, &code);
+        if (report) *report = errors;
+        if (code == 0) return output;
+        auto lines = split(trim(errors), '\n');
+        std::string last = trim(lines.back());
+        throw Fail(last.empty() ? "Command failed" : last);
+    };
+}
+std::string run(const fs::path &program, const std::vector<std::string> &args) { return start(program, args)({}); }
+Completed capture(const fs::path &program, const std::vector<std::string> &args) {
+    Completed done;
+    try {
+        done.output = start(program, args, &done.errors)({});
+        done.ok = true;
+    } catch (const Fail &error) {
+        if (done.errors.empty()) done.errors = error.what();
+    }
+    return done;
 }
 
 void open_in_browser(const std::string &url) {
@@ -206,26 +222,32 @@ struct Net {
     HINTERNET h = nullptr;
     ~Net() { if (h) WinHttpCloseHandle(h); }
 };
+std::shared_ptr<void> connections() {
+    std::wstring proxy;
+    if (wchar_t set[256]; DWORD n = GetEnvironmentVariableW(L"HTTPS_PROXY", set, 256)) if (n < 256) proxy = set;
+    std::shared_ptr<void> session(WinHttpOpen(L"Cadence", proxy.empty() ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_NAMED_PROXY,
+                                              proxy.empty() ? WINHTTP_NO_PROXY_NAME : proxy.c_str(), WINHTTP_NO_PROXY_BYPASS, 0), [](void *h) { if (h) WinHttpCloseHandle(h); });
+    return session;
+}
+
 Response fetch(const Request &request) {
     using clock = std::chrono::steady_clock;
     const auto until = clock::now() + std::chrono::seconds(request.seconds);
     auto check = [](bool ok) { if (!ok) throw Fail("Could not reach the server"); };
-    std::wstring url = wide(request.url), proxy;
-    if (wchar_t set[256]; DWORD n = GetEnvironmentVariableW(L"HTTPS_PROXY", set, 256)) if (n < 256) proxy = set;
-    Net session{WinHttpOpen(L"Cadence", proxy.empty() ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_NAMED_PROXY,
-                            proxy.empty() ? WINHTTP_NO_PROXY_NAME : proxy.c_str(), WINHTTP_NO_PROXY_BYPASS, 0)};
-    check(session.h);
+    const std::wstring url = wide(request.url);
+    const auto session = request.keep ? request.keep : connections();
+    check(!!session);
     const int wait = request.seconds * 1000;
-    WinHttpSetTimeouts(session.h, wait, std::min(wait, 20000), wait, wait);
     URL_COMPONENTS parts{sizeof parts};
     parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = (DWORD)-1;
     check(WinHttpCrackUrl(url.c_str(), 0, 0, &parts));
     std::wstring host(parts.lpszHostName, parts.dwHostNameLength), path(parts.lpszUrlPath, parts.dwUrlPathLength + parts.dwExtraInfoLength);
-    Net connection{WinHttpConnect(session.h, host.c_str(), parts.nPort, 0)};
+    Net connection{WinHttpConnect(session.get(), host.c_str(), parts.nPort, 0)};
     check(connection.h);
     Net call{WinHttpOpenRequest(connection.h, wide(request.method).c_str(), path.c_str(), nullptr, WINHTTP_NO_REFERER,
                                 WINHTTP_DEFAULT_ACCEPT_TYPES, parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)};
     check(call.h);
+    WinHttpSetTimeouts(call.h, wait, std::min(wait, 20000), wait, wait);
     std::wstring headers;
     for (auto &[name, value] : request.headers) headers += wide(name + ": " + value + "\r\n");
     check(WinHttpSendRequest(call.h, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(), (DWORD)headers.size(),

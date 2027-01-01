@@ -2,12 +2,13 @@
 import {locate} from './importer';
 import {convertFileSrc,invoke} from '@tauri-apps/api/core';
 import {open} from '@tauri-apps/plugin-dialog';
-import {android,db,desktop,query,type Track} from './library';
+import {android,db,desktop,engine,one,query,type Track} from './library';
 
 /** A phone picks files another way, so these are for the desktop app. */
 export const movable=desktop&&!android;
 export const isVideo=(file:string)=>/\.(mp4|m4v|mov|webm)$/i.test(file);
-const moving=['mp4','webm','mov','m4v','gif'],still=['jpg','jpeg','png','webp'];
+const moving=['mp4','webm','mov','m4v','gif'],still=['jpg','jpeg','png','webp'],
+ more=['gif',...still,'avif','bmp','ico','svg','jfif','apng','tif','tiff','heic','heif','jxr','dds'];
 
 function shows(file:string){
  return new Promise<boolean>(done=>{
@@ -20,14 +21,20 @@ function shows(file:string){
  });
 }
 /** Asks for a file and keeps a copy of it. Nothing comes back if the choice was cancelled. */
-export async function choose(title:string,pictures:boolean){
- const path=await open({title,filters:[{name:pictures?'Videos and pictures':'Videos',extensions:pictures?[...moving,...still]:moving}]});
+export async function choose(title:string,pictures:boolean,films=true){
+ const stills=engine?more:['gif',...still];
+ const path=await open({title,filters:[{name:!films?'Pictures':pictures?'Videos and pictures':'Videos',extensions:!films?stills:pictures?[...new Set([...moving,...stills])]:moving}]});
  if(!path)return;
  const file=await invoke<string>('keep_media',{path});
  if(await shows(file))return file;
  await drop(file);throw Error('Cadence cannot show that file. An MP4 (H.264) or WebM video works best.');
 }
 export const drop=(path:string)=>invoke('drop_media',{path});
+/** Forgets a kept picture that was a song's cover, unless another song still shows it. */
+export async function dropCover(art:string){
+ if(!art.startsWith(convertFileSrc(''))||await one("SELECT 1 FROM tracks WHERE art=? UNION ALL SELECT 1 FROM edits WHERE art=?",[art,art]))return;
+ await drop(decodeURIComponent(art.slice(convertFileSrc('').length)));
+}
 
 const id=(t:Track)=>`${t.source}:${t.locator}`;
 const banners=$state<Record<string,string>>({});

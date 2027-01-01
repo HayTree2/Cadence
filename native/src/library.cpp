@@ -484,14 +484,34 @@ std::string tagged_lyrics(const fs::path &file) {
 // A copy of each chosen file is kept with the library, so it stays when the original is moved.
 // The page may only read this folder.
 
+/// A picture the page cannot show by itself, as a JPEG that it can.
+static bool convert(const fs::path &from, const fs::path &to) {
+    ComPtr<IWICImagingFactory> wic;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    UINT w = 0, h = 0;
+    return SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) &&
+           SUCCEEDED(wic->CreateDecoderFromFilename(from.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+           SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h &&
+           save_jpeg(wic.Get(), frame.Get(), std::min(std::max(w, h), 2560u), .92f, to);
+}
+
 std::string keep_media(const fs::path &folder, const fs::path &from) {
-    const auto kind = lower(narrow(from.extension()));
-    const char *kinds[] = {".mp4", ".m4v", ".mov", ".webm", ".gif", ".jpg", ".jpeg", ".png", ".webp"};
-    if (std::find(std::begin(kinds), std::end(kinds), kind) == std::end(kinds)) throw Fail("Choose a video or a picture.");
+    auto kind = lower(narrow(from.extension()));
+    const auto among = [&](std::initializer_list<const char *> kinds) { return std::find(kinds.begin(), kinds.end(), kind) != kinds.end(); };
+    const bool foreign = among({".tif", ".tiff", ".heic", ".heif", ".jxr", ".wdp", ".dds"});
+    if (!foreign && !among({".mp4", ".m4v", ".mov", ".webm", ".gif", ".jpg", ".jpeg", ".jfif", ".png", ".apng", ".webp", ".avif", ".bmp", ".ico", ".svg"}))
+        throw Fail("Choose a video or a picture.");
+    if (foreign) kind = ".jpg";
     fs::create_directories(folder);
     const auto now = std::chrono::system_clock::now().time_since_epoch();
     const fs::path to = folder / (std::to_string(std::chrono::nanoseconds(now).count()) + kind);
     std::error_code why, none;
+    if (foreign) {
+        if (convert(from, to)) return narrow(to);
+        fs::remove(to, none);
+        throw Fail("Windows cannot read this picture. HEIC pictures need Microsoft's HEIF Image Extensions.");
+    }
     fs::copy_file(from, to, why);
     if (why) {
         fs::remove(to, none);

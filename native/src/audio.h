@@ -38,6 +38,8 @@ std::array<uint8_t, 64> spectrum();
 std::array<uint8_t, 64> bands_of(const std::array<float, 2048> &sound, double rate);
 /// The same for cava's bars: `bars` for the left speaker, then as many for the right one, before its scaling.
 std::vector<int> cava(size_t bars);
+/// The web view's process, which those two listen to while the page plays a song by itself.
+void page_sound(unsigned process);
 /// `both` holds the left speaker in its real part and the right one in the other.
 std::vector<int> cava_bands(const std::vector<std::complex<float>> &both, size_t bars, double rate);
 /// How many frames that takes.

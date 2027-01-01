@@ -1,5 +1,6 @@
 // What the window calls: the library, YouTube, lyrics, Last.fm and updates.
 #pragma once
+#include <atomic>
 #include "common.h"
 
 /// Opens the library and brings it up to date.
@@ -22,9 +23,29 @@ void save_picture(const std::string &path, const std::string &data);
 json youtube(const std::string &query, bool playlist);
 json youtube_audio(const std::string &id, bool fresh);
 json youtube_video(const std::string &id, bool fresh);
+/// Whether yt-dlp's error text is YouTube's sign-in / captcha answer.
+bool youtube_bot_check(std::string_view error);
+struct YoutubeAttempt { std::string client, visitor; };
+struct YoutubeAnswer { bool ok = false; std::string output, error; };
+/// Runs YouTube's bounded client list (visionos, android_vr, tv, default). `fresh` supplies a new visitor id
+/// after a bot refusal. Throws the cooldown error when every client is refused; `until` is in unix seconds.
+std::string youtube_try_clients(const std::function<YoutubeAnswer(const YoutubeAttempt &)> &call, const std::function<std::string()> &fresh, long long now, long long &until);
+/// Notes in `wait` what one lookup found out about the cooldown.
+void youtube_settle(std::atomic<long long> &wait, bool played, long long now, long long until);
 json youtube_browse(const std::string &kind, const std::string &query);
 fs::path youtube_cached_file(const std::string &id);
-void clear_audio_cache();
+fs::path youtube_kept_file(const std::string &id);
+fs::path keep_sound(const std::string &id, const std::string &kind, const std::vector<std::string> &parts);
+/// Gets a downloader ready for the next song, so that it need not be started first.
+void youtube_ready();
+void tidy_audio_cache();
+/// Saved YouTube account cookies, used by every yt-dlp request while present.
+bool youtube_has_cookies();
+json youtube_cookie_header();
+json youtube_sign_in();
+void youtube_cancel_sign_in();
+void youtube_remember_cookies(const std::string &jar);
+void youtube_forget_cookies();
 
 void download_track(const std::string &media, const std::string &video);
 void delete_download(const std::string &media);

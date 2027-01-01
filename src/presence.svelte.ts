@@ -1,6 +1,6 @@
 // Shows the playing song on the listener's Discord profile, when switched on in Settings.
 import {invoke} from '@tauri-apps/api/core';
-import {engine,getSetting,setting} from './library';
+import {engine,getSetting,mine,setting} from './library';
 import type {Track} from './library';
 import type {Playback} from './playback.svelte';
 import {best,unfound,words,type Offer} from './importer';
@@ -39,7 +39,7 @@ async function card(t:Track,position:number,duration:number){
  const begun=Math.round(Date.now()-position/tempo()*1000);
  const song=await names(t),title=song?.track||t.title,artist=song?.artist||'',found=song&&await cover(title,artist,duration);
  const album=song?.album||found?.album||'',link=t.source==='youtube'&&!unfound(t)?`https://www.youtube.com/watch?v=${t.locator}`:search(`${artist} ${title}`.trim());
- const picture=found?.id||(t.source==='youtube'?t.art:'');
+ const picture=found?.id||(t.source==='youtube'&&!mine(t.art)?t.art:'');
  return {
   // Listening, with the song itself as the short text under the listener's name.
   type:2,status_display_type:2,

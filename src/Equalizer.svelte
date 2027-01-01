@@ -8,7 +8,7 @@
  import {engine} from './library';
  import {mixing,setFade,setEven,equalizer,bands,presets,setGains,custom,setCustom,effects,effectPresets,setEffects,quality,setQuality,type Effects} from './sound.svelte';
  let {file,transcoding,close,fail}:{file:string,transcoding:boolean,close:()=>void,fail:(e:unknown)=>void}=$props();
- const qualityLabel=engine?'YouTube Opus bitrate':'Highest YouTube bitrate';
+ const qualityLabel=engine?'Streaming bitrate':'Highest YouTube bitrate';
  let box:HTMLDialogElement;
  const tabs=[{name:'Effects',icon:AudioLines},{name:'Equalizer',icon:SlidersHorizontal},{name:'Quality',icon:Gauge}];
  let tab=$state('Effects');
@@ -61,7 +61,7 @@
   {#if engine}
    {#if real}<p><strong>Source: {real} kbps</strong></p>{/if}
    {#if transcoding}<p><strong>Playing through Opus at {quality.limit} kbps.</strong></p>{/if}
-   <p>Changes apply live to cached YouTube streams. Re-encoding above the source bitrate cannot add detail. Local files and offline downloads play at their original quality.</p>
+   <p>Songs from YouTube and SoundCloud change while they play. Up to 192 kbps the highest tones are cut, and up to 128 even more. Above its source a song gains no detail. Your own files keep their quality.</p>
   {:else}
   {#if real}<p><strong>This song plays at {real} kbps.</strong></p>{/if}
   <p>Cadence takes the best stream YouTube has within this limit, from the next song on. Most videos stop at about 130 kbps, and no setting can add detail that is not there.</p>

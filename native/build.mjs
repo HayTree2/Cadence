@@ -94,6 +94,6 @@ const sources = files(join(native, 'src'), '.cpp').filter(f => !test || !f.endsW
 if (test) sources.push(join(native, 'tests/tests.cpp'));
 run('cl', [...common, '/GL', '/W4', '/WX', '/I' + out, '/I' + join(native, 'src'), ...include(third), ...tagdirs, `/Fo${objects}\\`, ...sources]);
 run('link', [`/OUT:${name}`, `/SUBSYSTEM:${test ? 'CONSOLE' : 'WINDOWS'}`, '/LTCG', '/OPT:REF', '/OPT:ICF', '/WX', '/MANIFEST:NO', ...sources.map(f => join(objects, f.split(/[\\/]/).pop().replace('.cpp', '.obj'))), join(out, 'app.res'), libraries, ...(test ? [] : [join(third, 'webview2/WebView2LoaderStatic.lib')]),
-    opusLib, '/DELAYLOAD:mfplat.dll', '/DELAYLOAD:mfreadwrite.dll', ...'delayimp mfplat mfreadwrite mfuuid propsys windowscodecs winhttp bcrypt crypt32 shlwapi shell32 ole32 oleaut32 user32 gdi32 advapi32 dwmapi version'.split(' ').map(l => l + '.lib')]);
+    opusLib, '/DELAYLOAD:mfplat.dll', '/DELAYLOAD:mfreadwrite.dll', ...'delayimp mfplat mfreadwrite mfuuid propsys windowscodecs winhttp bcrypt crypt32 shlwapi shell32 ole32 oleaut32 user32 gdi32 advapi32 dwmapi mmdevapi version'.split(' ').map(l => l + '.lib')]);
 console.log(name, statSync(name).size, 'bytes');
 if (test) process.exit(spawnSync(name, {stdio: 'inherit', cwd: root}).status ?? 1);

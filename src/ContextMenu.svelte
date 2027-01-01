@@ -1,7 +1,7 @@
 <script module lang="ts">
  import type {Component} from 'svelte';
  export type Head={title:string,sub:string,image?:string};
- export type Item={label:string,short?:string,icon?:Component<any>,key?:string,run?:()=>void,sub?:Item[],off?:boolean,line?:boolean};
+ export type Item={label:string,short?:string,icon?:Component<any>,mark?:string,key?:string,run?:()=>void,sub?:Item[],off?:boolean,line?:boolean};
 </script>
 <script lang="ts">
  import {ChevronRight} from '@lucide/svelte';
@@ -60,7 +60,7 @@
    {#if item.sub&&open===item.label}
     <div class={['popup flyout',{flip,rise}]} role="menu" in:pop={{x:flip?8:-8,ms:200}} out:pop={{ms:100}}>
      {#each item.sub as child}
-      <button role="menuitem" disabled={child.off} onclick={()=>choose(child)}><span class="glyph">{#if child.icon}<child.icon size={16}/>{/if}</span><span class="cut">{child.label}</span></button>
+      <button role="menuitem" disabled={child.off} onclick={()=>choose(child)}><span class="glyph">{#if child.icon}<child.icon size={16}/>{:else if child.mark}{@html child.mark}{/if}</span><span class="cut">{child.label}</span></button>
      {/each}
     </div>
    {/if}
