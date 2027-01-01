@@ -1,0 +1,2 @@
+# The app checks these byte for byte against what an installed database ran, so they keep LF everywhere.
+*.sql text eol=lf

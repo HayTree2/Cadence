@@ -133,6 +133,8 @@ void open_library() {
                 add.next();
             });
         }
+        plain("CREATE TABLE IF NOT EXISTS downloads(media TEXT PRIMARY KEY, video TEXT NOT NULL, added INTEGER NOT NULL)");
+        plain("CREATE INDEX IF NOT EXISTS download_video ON downloads(video)");
     } catch (...) {
         // Only the message is wanted; the next start tries again.
         sqlite3_close_v2(library);

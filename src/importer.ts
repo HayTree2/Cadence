@@ -2,6 +2,7 @@
 import {invoke} from '@tauri-apps/api/core';
 import {addTo,create,db,engine,one,put,type Track} from './library';
 import {search,video} from './youtube';
+import {ownFiles,songKey} from './owned';
 
 export type Wanted={title:string,artist:string,duration:number};
 export type Offer={id:string,title:string,artist:string,duration:number};
@@ -63,9 +64,12 @@ export type Loaded={title:string,cover?:string,songs:(Wanted&{id?:string,album?:
 /** Saves a list as a playlist, in its order. Songs that were matched before are used again. */
 export async function saveList(list:Loaded,step:(done:number,all:number)=>Promise<void>=async()=>{},stopped=()=>false){
  const songs=list.songs.filter(s=>s.title.trim()),all=songs.length;let playlist=0,done=0;
+ // A song you already have as a file is used instead of being looked for.
+ const files=await ownFiles();
  while(done<all&&!stopped()){
   playlist||=await create(list.title||'Imported playlist',list.cover||'');
   for(const s of songs.slice(done,done+50)){
+   const own=files.get(songKey(s.title,s.artist));if(own){await addTo(playlist,own.id);continue}
    const artist=s.artist||'YouTube',known=s.id?undefined:await one<{id:number}>("SELECT id FROM tracks WHERE source='youtube' AND title=? AND artist=? AND abs(duration-?)<=4",[s.title,artist,s.duration]);
    if(known&&s.cover)await db.execute("UPDATE tracks SET art=? WHERE id=? AND art=''",[s.cover,known.id]);
    const track=video(s.id||`${waiting}${artist} - ${s.title} ${s.duration}`,s.title,artist,s.duration||0);
@@ -76,3 +80,12 @@ export async function saveList(list:Loaded,step:(done:number,all:number)=>Promis
  return {playlist,done};
 }
 export const importList=(link:string)=>invoke<Loaded&{cut:boolean}>('import_list',{link});
+/** The videos for a list's songs, in its order, without saving anything. */
+export async function findSongs(songs:Wanted[]){
+ const found:ReturnType<typeof video>[]=[];
+ for(let from=0;from<songs.length;from+=4){
+  const got=await Promise.allSettled(songs.slice(from,from+4).map(async want=>{const o=await find(want);return o&&video(o.id,want.title,want.artist||o.artist,o.duration||want.duration)}));
+  found.push(...got.flatMap(g=>g.status==='fulfilled'&&g.value?[g.value]:[]));
+ }
+ return found;
+}

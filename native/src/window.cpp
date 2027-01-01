@@ -114,7 +114,9 @@ static std::string answer(const std::string &cmd, const json &args) {
         fs::path file;
         // A direct file path (a downloaded YouTube song) instead of a library row.
         if (action == "load") file = at(args, "path").is_string() ? fs::path(wide(words(args, "path"))) : song_path(args.at("id").get<int64_t>());
-        return dump(play(action, file, at(args, "value").is_number() ? args["value"].get<double>() : 0, at(args, "fade").is_number() ? args["fade"].get<double>() : 0));
+        const bool cached = action == "load" && at(args, "path").is_string() &&
+            file.parent_path() == local() / "audio" && file.filename().native().ends_with(L"-a.m4a");
+        return dump(play(action, file, at(args, "value").is_number() ? args["value"].get<double>() : 0, at(args, "fade").is_number() ? args["fade"].get<double>() : 0, cached));
     }
     if (cmd == "effects") {
         auto of = [&](const char *key) { return args.at(key).get<float>(); };
@@ -141,6 +143,10 @@ static std::string answer(const std::string &cmd, const json &args) {
     if (cmd == "youtube_audio") return dump(youtube_audio(words(args, "id"), set(args, "fresh")));
     if (cmd == "youtube_video") return dump(youtube_video(words(args, "id"), set(args, "fresh")));
     if (cmd == "youtube_cached_file") return dump(narrow(youtube_cached_file(words(args, "id"))));
+    if (cmd == "downloads") return dump(downloads_list());
+    if (cmd == "download_track") return download_track(words(args, "media"), words(args, "video")), "null";
+    if (cmd == "delete_download") return delete_download(words(args, "media")), "null";
+    if (cmd == "download_file") return dump(download_file(words(args, "media")));
     if (cmd == "reset_audio_cache") return clear_audio_cache(), "null";
     if (cmd == "audio_quality") return audio_quality(args.at("limit").get<int>()), "null";
     if (cmd == "lyrics") {
@@ -230,7 +236,7 @@ static void received(const std::string &message) {
             PostMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(at.x, at.y));
         }
     } else if (cmd.starts_with("plugin:sql|")) data.add(std::move(call));
-    else if (cmd == "audio" || cmd == "effects" || cmd == "equalizer" || cmd == "even_loudness") sound.add(std::move(call));
+    else if (cmd == "audio" || cmd == "audio_quality" || cmd == "effects" || cmd == "equalizer" || cmd == "even_loudness") sound.add(std::move(call));
     // The first is asked for many times a second, and answered in microseconds. The second belongs to the window's own thread.
     else if (cmd == "spectrum" || cmd == "see_through") serve(call);
     else
@@ -529,6 +535,9 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         }
         case WM_SIZE:
             if (w != SIZE_MINIMIZED) fit();
+            // Minimized, the page gives memory back; it takes it again when the window returns.
+            if (ComPtr<ICoreWebView2_19> view; page && SUCCEEDED(page.As(&view)))
+                view->put_MemoryUsageTargetLevel(w == SIZE_MINIMIZED ? COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW : COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
             break;
         case WM_MOVE:
         case WM_MOVING:

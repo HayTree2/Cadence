@@ -3,15 +3,23 @@
 use std::{fs, path::Path, time::SystemTime};
 use tauri::{AppHandle, Manager};
 
-const KINDS: [&str; 9] = ["mp4", "m4v", "mov", "webm", "gif", "jpg", "jpeg", "png", "webp"];
+const KINDS: [&str; 9] = [
+    "mp4", "m4v", "mov", "webm", "gif", "jpg", "jpeg", "png", "webp",
+];
 
 fn keep(folder: &Path, from: &Path) -> Result<String, String> {
-    let kind = from.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
+    let kind = from
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
     if !KINDS.contains(&kind.as_str()) {
         return Err("Choose a video or a picture.".into());
     }
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_err(|e| e.to_string())?;
+    let stamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
     let to = folder.join(format!("{}.{kind}", stamp.as_nanos()));
     if let Err(e) = fs::copy(from, &to) {
         let _ = fs::remove_file(&to);
@@ -29,7 +37,11 @@ fn drop(folder: &Path, file: &Path) {
 
 #[tauri::command]
 pub async fn keep_media(app: AppHandle, path: String) -> Result<String, String> {
-    let folder = app.path().app_data_dir().map_err(|e| e.to_string())?.join("media");
+    let folder = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("media");
     tauri::async_runtime::spawn_blocking(move || keep(&folder, Path::new(&path)))
         .await
         .map_err(|e| e.to_string())?
@@ -37,7 +49,13 @@ pub async fn keep_media(app: AppHandle, path: String) -> Result<String, String> 
 
 #[tauri::command]
 pub async fn drop_media(app: AppHandle, path: String) -> Result<(), String> {
-    drop(&app.path().app_data_dir().map_err(|e| e.to_string())?.join("media"), Path::new(&path));
+    drop(
+        &app.path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("media"),
+        Path::new(&path),
+    );
     Ok(())
 }
 
@@ -48,7 +66,11 @@ mod tests {
     #[test]
     fn copies_media_and_deletes_only_its_own() {
         let root = std::env::temp_dir().join(format!("cadence-media-{}", std::process::id()));
-        let (folder, clip, note) = (root.join("media"), root.join("clip.MP4"), root.join("note.txt"));
+        let (folder, clip, note) = (
+            root.join("media"),
+            root.join("clip.MP4"),
+            root.join("note.txt"),
+        );
         fs::create_dir_all(&root).unwrap();
         fs::write(&clip, "film").unwrap();
         fs::write(&note, "text").unwrap();

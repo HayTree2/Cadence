@@ -47,41 +47,82 @@ void need(HRESULT result) {
     if (FAILED(result)) throw Fail("This file could not be played");
 }
 
+// Windows can report immediate EOF for DASH audio with an AAC priming edit.
+// Only retry that layout. Keep the original file and all fragment offsets intact.
+ComPtr<IMFSourceReader> dash_reader(const fs::path &file, double &priming) {
+    ComPtr<IStream> input, memory;
+    need(SHCreateStreamOnFileEx(file.c_str(), STGM_READ | STGM_SHARE_DENY_NONE, 0, FALSE, nullptr, &input));
+    BYTE header[65536];
+    ULONG bytes = 0;
+    need(input->Read(header, sizeof(header), &bytes));
+    auto word = [&](size_t p) { DWORD v; memcpy(&v, header + p, 4); return _byteswap_ulong(v); };
+    auto box = [&](size_t parent, const char *name) -> size_t {
+        const size_t end = parent ? parent + word(parent) : bytes;
+        for (size_t p = parent ? parent + 8 : 0; p + 8 <= end;) {
+            const auto size = word(p);
+            if (size < 8 || size > end - p) break;
+            if (!memcmp(header + p + 4, name, 4)) return p;
+            p += size;
+        }
+        throw Fail("No playable audio in this file");
+    };
+    if (bytes < 12 || memcmp(header + 4, "ftyp", 4) ||
+        (memcmp(header + 8, "dash", 4) && memcmp(header + 8, "M4A ", 4))) throw Fail("No playable audio in this file");
+    const auto movie = box(0, "moov"), track = box(movie, "trak"), edit = box(track, "edts");
+    box(movie, "mvex");
+    const auto list = box(edit, "elst"), media = box(box(track, "mdia"), "mdhd");
+    if (word(list) != 28 || word(list + 8) || word(list + 12) != 1 || word(media) < 32 ||
+        header[media + 8] || !word(media + 20)) throw Fail("Unsupported audio edit");
+    if (word(list + 20) > 0x7fffffff || word(list + 24) != 0x10000) throw Fail("Unsupported audio edit");
+    priming = (double)word(list + 20) / word(media + 20);
+    memcpy(header + edit + 4, "free", 4);
+    memory.Attach(SHCreateMemStream(header, bytes));
+    if (!memory) throw Fail("Could not buffer this file");
+    LARGE_INTEGER zero{};
+    need(memory->Seek(zero, STREAM_SEEK_END, nullptr));
+    ULARGE_INTEGER rest{};
+    const auto size = fs::file_size(file);
+    if (size < bytes || size > 512ull * 1024 * 1024) throw Fail("Cannot buffer this DASH file");
+    rest.QuadPart = size - bytes;
+    ULARGE_INTEGER copied{};
+    need(input->CopyTo(memory.Get(), rest, nullptr, &copied));
+    if (copied.QuadPart != rest.QuadPart) throw Fail("Incomplete DASH file");
+    need(memory->Seek(zero, STREAM_SEEK_SET, nullptr));
+    ComPtr<IMFByteStream> stream;
+    need(MFCreateMFByteStreamOnStream(memory.Get(), &stream));
+    ComPtr<IMFAttributes> attributes;
+    if (SUCCEEDED(stream.As(&attributes))) attributes->SetString(MF_BYTESTREAM_CONTENT_TYPE, L"audio/mp4");
+    ComPtr<IMFSourceReader> reader;
+    need(MFCreateSourceReaderFromByteStream(stream.Get(), nullptr, &reader));
+    return reader;
+}
+
 /// AAC and Apple Lossless, by the decoder in Windows.
-struct BySystem : Source {
+struct SystemDecoder : Source {
     static constexpr DWORD SOUND = (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM;
     ComPtr<IMFSourceReader> reader;
     std::vector<float> held;
     size_t given = 0;
     /// Sound before this moment is passed over, as a seek lands a little early.
     LONGLONG from = 0;
-    bool over = false;
+    bool over = false, formatted = false;
+    double priming = 0;
 
-    explicit BySystem(const fs::path &file) {
+    explicit SystemDecoder(const fs::path &file) {
         // Missing from the "N" editions of Windows until the Media Feature Pack is added.
         static const bool ready = LoadLibraryW(L"mfplat.dll") && LoadLibraryW(L"mfreadwrite.dll") && SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE));
         if (!ready) throw Fail("Windows needs its Media Feature Pack to play this file");
         need(MFCreateSourceReaderFromURL(file.c_str(), nullptr, &reader));
-        start();
-        // About half of YouTube's songs come in pieces under a header that moves their start by 36 ms.
-        // Windows reads those as empty, so they are read from memory with that entry blanked out.
-        if (held.empty()) {
-            auto bytes = read_file(file);
-            if (const auto entry = bytes.find("edts"); entry < bytes.find("moof")) bytes.replace(entry, 4, "free");
-            ComPtr<IStream> memory;
-            memory.Attach(SHCreateMemStream((const BYTE *)bytes.data(), (UINT)bytes.size()));
-            ComPtr<IMFByteStream> stream;
-            ComPtr<IMFAttributes> about;
-            need(memory ? MFCreateMFByteStreamOnStream(memory.Get(), &stream) : E_OUTOFMEMORY);
-            if (SUCCEEDED(stream.As(&about))) about->SetString(MF_BYTESTREAM_CONTENT_TYPE, L"audio/mp4");
-            need(MFCreateSourceReaderFromByteStream(stream.Get(), nullptr, reader.ReleaseAndGetAddressOf()));
+        configure();
+        if (over && held.empty()) {
+            reader = dash_reader(file, priming);
             over = false;
-            start();
+            from = std::llround(priming * 1e7);
+            configure();
+            if (held.empty()) throw Fail("No playable audio in this file");
         }
-        // Without this a song that cannot be read would count as one that has ended, and be skipped.
-        if (held.empty()) throw Fail("This file could not be played");
     }
-    void start() {
+    void configure() {
         reader->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE);
         need(reader->SetStreamSelection(SOUND, TRUE));
         ComPtr<IMFMediaType> type;
@@ -91,30 +132,53 @@ struct BySystem : Source {
         need(reader->SetCurrentMediaType(SOUND, nullptr, type.Get()));
         // The true rate of some AAC is only known once a piece has been decoded.
         more();
-        need(reader->GetCurrentMediaType(SOUND, type.ReleaseAndGetAddressOf()));
-        channels = MFGetAttributeUINT32(type.Get(), MF_MT_AUDIO_NUM_CHANNELS, 0);
-        rate = MFGetAttributeUINT32(type.Get(), MF_MT_AUDIO_SAMPLES_PER_SECOND, 0);
-        if (!channels || !rate) throw Fail("This file could not be played");
+    }
+    void format(bool initial) {
+        ComPtr<IMFMediaType> type;
+        need(reader->GetCurrentMediaType(SOUND, &type));
+        const auto width = MFGetAttributeUINT32(type.Get(), MF_MT_AUDIO_NUM_CHANNELS, 0);
+        const auto hz = MFGetAttributeUINT32(type.Get(), MF_MT_AUDIO_SAMPLES_PER_SECOND, 0);
+        if (!width || width > 32 || !hz || hz > 768000 || (!initial && (width != channels || hz != rate)))
+            throw Fail("Unsupported audio format");
+        channels = width;
+        rate = hz;
     }
     void more() {
         held.clear();
         given = 0;
+        unsigned retries = 0, empty = 0;
         while (!over && held.empty()) {
             DWORD flags = 0;
             LONGLONG time = 0;
             ComPtr<IMFSample> sample;
-            if (FAILED(reader->ReadSample(SOUND, 0, nullptr, &flags, &time, &sample)) || (flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR))) over = true;
-            if (!sample) continue;
+            const HRESULT result = reader->ReadSample(SOUND, 0, nullptr, &flags, &time, &sample);
+            if (flags & MF_SOURCE_READERF_ERROR) throw Fail("Windows stopped decoding this file");
+            if (FAILED(result)) {
+                if (++retries > 3) need(result);
+                Sleep(2);
+                continue;
+            }
+            over = (flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0;
+            if ((!formatted && sample) || (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)) {
+                format(!formatted);
+                formatted = true;
+            }
+            if (!sample) {
+                if (++empty > 1024) throw Fail("Windows returned no audio samples");
+                continue;
+            }
             ComPtr<IMFMediaBuffer> buffer;
             BYTE *data;
             DWORD size;
-            if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&data, nullptr, &size))) continue;
+            need(sample->ConvertToContiguousBuffer(&buffer));
+            need(buffer->Lock(&data, nullptr, &size));
+            struct Unlock { IMFMediaBuffer *b; ~Unlock() { b->Unlock(); } } unlock{buffer.Get()};
+            if (size % (sizeof(float) * channels)) throw Fail("Incomplete audio frame");
             auto sound = reinterpret_cast<const float *>(data);
             size_t count = size / sizeof(float), skip = 0;
-            if (time < from) skip = std::min(count, (size_t)((double)(from - time) * rate / 1e7) * channels);
+            if (time < from) skip = std::min(count, (size_t)std::llround(((double)from - (double)time) * rate / 1e7) * channels);
             else from = 0;
             held.assign(sound + skip, sound + count);
-            buffer->Unlock();
         }
     }
     size_t read(float *out, size_t frames) override {
@@ -131,7 +195,7 @@ struct BySystem : Source {
     }
     void seek(double seconds) override {
         PROPVARIANT to;
-        InitPropVariantFromInt64((LONGLONG)(seconds * 1e7), &to);
+        InitPropVariantFromInt64((LONGLONG)((seconds + priming) * 1e7), &to);
         if (FAILED(reader->SetCurrentPosition(GUID_NULL, to))) throw Fail("Could not move in this song");
         from = to.hVal.QuadPart;
         over = false;
@@ -139,10 +203,136 @@ struct BySystem : Source {
         given = 0;
     }
     double length() override {
-        PROPVARIANT time;
+        PROPVARIANT time{};
         LONGLONG units = 0;
         if (SUCCEEDED(reader->GetPresentationAttribute((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &time))) PropVariantToInt64(time, &units);
+        PropVariantClear(&time);
         return units / 1e7;
+    }
+};
+
+// The worker owns all COM objects. Only the consumer moves head; the producer
+// publishes completed frames through available. Seeking is serialized with reads
+// by the player, and invalidates any batch still being decoded.
+class BySystem final : public Source {
+    std::vector<float> ring;
+    size_t capacity = 0, head = 0;
+    double duration = 0;
+    const bool realtime;
+    bool stalled = false;
+    std::atomic<size_t> available{0}, change{0};
+    std::atomic<bool> started{false}, eof{false}, stopping{false}, failed{false};
+    std::exception_ptr error;
+    std::mutex command;
+    size_t generation = 0;
+    double target = 0;
+    std::thread worker;
+
+    void signal() {
+        ++change;
+        change.notify_all();
+    }
+    void decode(const fs::path &file) {
+        SystemDecoder source(file);
+        channels = source.channels;
+        rate = source.rate;
+        duration = source.length();
+        capacity = 2 * (size_t)rate;
+        ring.resize(capacity * channels);
+        size_t tail = 0, current = 0;
+        while (!stopping) {
+            const size_t observed = change;
+            if (stopping) break;
+            std::unique_lock guard(command);
+            if (current != generation) {
+                current = generation;
+                const double seconds = target;
+                guard.unlock();
+                source.seek(seconds);
+                tail = 0;
+                continue;
+            }
+            const size_t space = capacity - available;
+            guard.unlock();
+            if (eof || !space) {
+                change.wait(observed);
+                continue;
+            }
+            const size_t want = std::min({space, capacity - tail, size_t(4096)});
+            const size_t got = source.read(ring.data() + tail * channels, want);
+            guard.lock();
+            if (current != generation) continue;
+            tail = (tail + got) % capacity;
+            available += got;
+            if (got < want) eof = true;
+            if (!started && (available >= rate || eof)) started = true;
+            guard.unlock();
+            signal();
+        }
+    }
+    void run(const fs::path &file) noexcept {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        try {
+            need(com);
+            decode(file);
+        } catch (...) {
+            error = std::current_exception();
+            failed = true;
+            signal();
+        }
+        if (SUCCEEDED(com)) CoUninitialize();
+    }
+public:
+    BySystem(const fs::path &file, bool live) : realtime(live), worker([this, file] { run(file); }) {
+        for (;;) {
+            const size_t observed = change;
+            if (started) return;
+            if (failed) {
+                worker.join();
+                std::rethrow_exception(error);
+            }
+            change.wait(observed);
+        }
+    }
+    ~BySystem() override {
+        stopping = true;
+        signal();
+        worker.join();
+    }
+    size_t read(float *out, size_t frames) override {
+        stalled = false;
+        size_t done = 0;
+        while (done < frames) {
+            const size_t observed = change;
+            const bool ended = eof;
+            const size_t count = available;
+            if (!count) {
+                if (failed) std::rethrow_exception(error);
+                if (ended) break;
+                // Analysis can wait. The audio callback leaves the remainder silent.
+                if (realtime) { stalled = true; break; }
+                change.wait(observed);
+                continue;
+            }
+            const size_t n = std::min({frames - done, count, capacity - head});
+            std::copy_n(ring.data() + head * channels, n * channels, out + done * channels);
+            head = (head + n) % capacity;
+            done += n;
+            available -= n;
+            signal();
+        }
+        return done;
+    }
+    bool buffering() const override { return stalled; }
+    double length() override { return duration; }
+    void seek(double seconds) override {
+        std::lock_guard guard(command);
+        ++generation;
+        target = seconds;
+        head = 0;
+        available = 0;
+        eof = stalled = false;
+        signal();
     }
 };
 
@@ -153,7 +343,8 @@ struct Playing {
     ma_data_converter converter;
     std::vector<float> input;
     size_t waiting = 0, used = 0;
-    bool ended = false;
+    bool ended = false, transcoding = false;
+    std::exception_ptr failure;
     fs::path file;
     /// Its level, and the one it is moving to.
     float gain = 1, wanted = 1;
@@ -173,9 +364,11 @@ struct Playing {
         size_t done = 0;
         while (done < frames) {
             if (used == waiting && !ended) {
-                waiting = song->read(input.data(), 1024);
+                if (failure) break;
+                try { waiting = song->read(input.data(), 1024); }
+                catch (...) { failure = std::current_exception(); break; }
                 used = 0;
-                ended = waiting == 0;
+                if (!waiting) { ended = !song->buffering(); break; }
             }
             if (ended) break;
             ma_uint64 in = waiting - used, made = frames - done;
@@ -245,6 +438,8 @@ struct Player {
         auto config = ma_device_config_init(ma_device_type_playback);
         config.playback.format = ma_format_f32;
         config.playback.channels = 2;
+        config.periodSizeInFrames = 1024;
+        config.periods = 3;
         config.dataCallback = sound;
         config.pUserData = this;
         if (ma_device_init(nullptr, &config, made.get()) != MA_SUCCESS) throw Fail("No sound device was found");
@@ -259,10 +454,14 @@ struct Player {
         if (device) ma_device_uninit(device.get());
         device.reset();
     }
-    void drop() {
+    void drop(bool clear = false, bool onlyFinished = false) {
+        // Destruction joins the decoder, so release the sound lock first.
+        std::unique_ptr<Playing> old, fading;
         std::lock_guard held(lock);
+        if (onlyFinished && !gone) return;
         gone = true;
-        before.reset();
+        fading = std::move(before);
+        if (clear) old = std::move(now);
     }
 };
 // Never destroyed: at exit the sound thread may still be inside it.
@@ -282,25 +481,21 @@ float gain_of(const fs::path &file) {
 }
 }
 
-std::unique_ptr<Source> open_song(const fs::path &file) {
+std::unique_ptr<Source> open_song(const fs::path &file, bool realtime) {
     if (!fs::exists(file)) throw Fail("The file was not found: " + narrow(file));
     auto kind = lower(narrow(file.extension()));
     if (kind != ".m4a" && kind != ".mp4") {
         try { return std::make_unique<Plain>(file); } catch (const Fail &) {}
     }
-    return std::make_unique<BySystem>(file);
+    return std::make_unique<BySystem>(file, realtime);
 }
 
 /// Every action goes through here, one at a time.
-json play(const std::string &action, const fs::path &file, double value, double fade) {
+json play(const std::string &action, const fs::path &file, double value, double fade, bool cached) {
     static uint64_t turn = 0;
     std::lock_guard one(control);
     if (action == "stop") {
-        player.drop();
-        {
-            std::lock_guard held(player.lock);
-            player.now.reset();
-        }
+        player.drop(true);
         // The sound device is only held while it is needed. Closing and opening it takes a moment,
         // though, so it waits a little: another song often follows right away.
         std::thread([stopped = ++turn] {
@@ -313,23 +508,18 @@ json play(const std::string &action, const fs::path &file, double value, double 
     if (action == "volume" || action == "load") player.volume = (float)std::clamp(value, 0., 1.);
     if (action == "load") {
         turn++;
-        player.drop();
-        auto clear = [&] {
-            std::lock_guard held(player.lock);
-            player.now.reset();
-        };
         // The old song plays on until the new one is ready.
         const bool blend = fade > 0 && player.now && !player.paused;
-        if (!blend) clear();
+        player.drop(!blend);
         std::unique_ptr<Playing> next;
         try {
-            auto song = open_song(file);
-            // Only YouTube's songs. A file of the listener's own plays as it is.
-            if (file.parent_path() == local() / "audio") song = with_bitrate(std::move(song));
+            auto song = open_song(file, true);
+            if (cached) song = with_bitrate(std::move(song));
             player.open();
             next = std::make_unique<Playing>(std::move(song), *player.device);
+            next->transcoding = cached;
         } catch (const Fail &) {
-            clear();
+            player.drop(true);
             throw;
         }
         next->file = file;
@@ -347,15 +537,16 @@ json play(const std::string &action, const fs::path &file, double value, double 
         player.paused = false;
     }
     if (!player.now) throw Fail("No audio loaded");
-    if (player.gone || action == "seek") player.drop();
+    player.drop(false, action != "seek");
     std::lock_guard held(player.lock);
+    if (player.now->failure) std::rethrow_exception(player.now->failure);
     if (action == "play") player.paused = false;
     else if (action == "pause") player.paused = true;
     else if (action == "seek") {
         if (!(value >= 0) || value > 1e9) throw Fail("Not a place in the song");
         player.now->seek(value);
     } else if (action != "load" && action != "state" && action != "volume") throw Fail("Unknown audio action");
-    return {{"position", player.now->clock->load()}, {"ended", player.now->ended}, {"paused", player.paused}};
+    return {{"position", player.now->clock->load()}, {"ended", player.now->ended}, {"paused", player.paused}, {"transcoding", player.now->transcoding}};
 }
 
 void even_loudness(bool on) {

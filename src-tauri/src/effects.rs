@@ -15,12 +15,22 @@ use std::{
 
 const ONE: u32 = 0x3f80_0000; // 1.0
 /// Speed that keeps the pitch, speed that moves it, semitones, reverb (0 to 1).
-static VALUES: [AtomicU32; 4] =
-    [AtomicU32::new(ONE), AtomicU32::new(ONE), AtomicU32::new(0), AtomicU32::new(0)];
+static VALUES: [AtomicU32; 4] = [
+    AtomicU32::new(ONE),
+    AtomicU32::new(ONE),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
 
 #[tauri::command]
 pub fn effects(speed: f32, tape: f32, pitch: f32, reverb: f32, bass: f32) {
-    let within = |v: f32, low: f32, high: f32, usual: f32| if v.is_finite() { v.clamp(low, high) } else { usual };
+    let within = |v: f32, low: f32, high: f32, usual: f32| {
+        if v.is_finite() {
+            v.clamp(low, high)
+        } else {
+            usual
+        }
+    };
     let values = [
         within(speed, 0.5, 2., 1.),
         within(tape, 0.5, 2., 1.),
@@ -58,9 +68,17 @@ impl Tape {
             let start = table.len();
             for tap in 0..TAPS {
                 let x = tap as f32 - (TAPS / 2 - 1) as f32 - phase as f32 / PHASES as f32;
-                let sinc = if x.abs() < 1e-6 { cut } else { (PI * x * cut).sin() / (PI * x) };
+                let sinc = if x.abs() < 1e-6 {
+                    cut
+                } else {
+                    (PI * x * cut).sin() / (PI * x)
+                };
                 let window = 0.5 + 0.5 * (2. * PI * x / TAPS as f32).cos();
-                table.push(if x.abs() < TAPS as f32 / 2. { sinc * window } else { 0. });
+                table.push(if x.abs() < TAPS as f32 / 2. {
+                    sinc * window
+                } else {
+                    0.
+                });
             }
             let sum: f32 = table[start..].iter().sum();
             table[start..].iter_mut().for_each(|v| *v /= sum);
@@ -170,7 +188,9 @@ impl<S: Source> Effects<S> {
     }
 
     fn forget(&mut self) {
-        let keep = (self.due as usize).min(self.onward.unwrap_or(usize::MAX)).min(self.have());
+        let keep = (self.due as usize)
+            .min(self.onward.unwrap_or(usize::MAX))
+            .min(self.have());
         // In larger steps, so the rest is not moved for every piece.
         if keep > 8192 {
             self.song.drain(..keep * self.channels);
@@ -206,7 +226,8 @@ impl<S: Source> Effects<S> {
             // The end: what is left is played as it is.
             let from = self.onward.take().unwrap_or(due);
             let left = self.have().saturating_sub(from);
-            self.mid.extend_from_slice(&self.song[from.min(self.have()) * c..]);
+            self.mid
+                .extend_from_slice(&self.song[from.min(self.have()) * c..]);
             self.due = self.have() as f64;
             return left > 0;
         }
@@ -231,10 +252,14 @@ impl<S: Source> Effects<S> {
         for i in 0..lap {
             let mix = i as f32 / lap as f32;
             for n in 0..c {
-                self.mid.push(self.song[(onward + i) * c + n] * (1. - mix) + self.song[(start + i) * c + n] * mix);
+                self.mid.push(
+                    self.song[(onward + i) * c + n] * (1. - mix)
+                        + self.song[(start + i) * c + n] * mix,
+                );
             }
         }
-        self.mid.extend_from_slice(&self.song[(start + lap) * c..(start + piece - lap) * c]);
+        self.mid
+            .extend_from_slice(&self.song[(start + lap) * c..(start + piece - lap) * c]);
         self.onward = Some(start + piece - lap);
         self.due += speed as f64 * (piece - lap) as f64;
         self.forget();
@@ -268,7 +293,11 @@ impl<S: Source> Effects<S> {
                 self.mid.splice(..0, self.last.iter().copied());
                 self.at = 0.;
             }
-            if self.tape.as_ref().is_none_or(|t| (t.rate - rate).abs() > 1e-4) {
+            if self
+                .tape
+                .as_ref()
+                .is_none_or(|t| (t.rate - rate).abs() > 1e-4)
+            {
                 self.tape = Some(Tape::new(rate));
             }
             while self.mid.len() < (self.at as usize + TAPS + 1) * c {
@@ -280,7 +309,10 @@ impl<S: Source> Effects<S> {
             while self.mid.len() >= (self.at as usize + TAPS + 1) * c && self.out.len() < 2048 * c {
                 let (frame, part) = (self.at as usize, self.at.fract() as f32 * PHASES as f32);
                 let (phase, blend) = (part as usize, part.fract());
-                let (a, b) = (&table.table[phase * TAPS..], &table.table[(phase + 1) * TAPS..]);
+                let (a, b) = (
+                    &table.table[phase * TAPS..],
+                    &table.table[(phase + 1) * TAPS..],
+                );
                 for n in 0..c {
                     let mut y = 0.;
                     for t in 0..TAPS {
@@ -307,7 +339,8 @@ impl<S: Source> Effects<S> {
         }
         let waiting = (self.mid.len() / c) as f64 * length as f64;
         let heard = self.before as f64 + self.onward.map_or(self.due, |n| n as f64) - waiting;
-        self.clock.store((heard.max(0.) / self.rate as f64).to_bits(), Relaxed);
+        self.clock
+            .store((heard.max(0.) / self.rate as f64).to_bits(), Relaxed);
         true
     }
 }
@@ -371,8 +404,14 @@ mod tests {
         let clock = source.clock();
         let left: Vec<f32> = source.by_ref().step_by(2).collect();
         let middle = &left[left.len() / 4..left.len() * 3 / 4];
-        let rises = middle.windows(2).filter(|w| w[0] <= 0. && w[1] > 0.).count();
-        let jump = middle.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0., f32::max);
+        let rises = middle
+            .windows(2)
+            .filter(|w| w[0] <= 0. && w[1] > 0.)
+            .count();
+        let jump = middle
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0., f32::max);
         (
             left.len() as f32 / RATE as f32,
             rises as f32 * RATE as f32 / middle.len() as f32,
@@ -386,8 +425,12 @@ mod tests {
     fn speed_pitch_and_reverb_do_what_they_say() {
         let song = tone(4);
         effects(1., 1., 0., 0., 0.);
-        let same: Vec<f32> = Effects::new(SamplesBuffer::new(2, RATE as u32, song.clone())).collect();
-        assert!(same == song, "an untouched song comes out exactly as it went in");
+        let same: Vec<f32> =
+            Effects::new(SamplesBuffer::new(2, RATE as u32, song.clone())).collect();
+        assert!(
+            same == song,
+            "an untouched song comes out exactly as it went in"
+        );
 
         for (set, length, pitch) in [
             ([1.5, 1., 0., 0.], 4. / 1.5, 440.),
@@ -400,9 +443,15 @@ mod tests {
             let got = play(&song, set);
             println!("{set:?} -> {got:?}");
             assert!((got.0 - length).abs() < 0.12, "length {got:?} for {set:?}");
-            assert!((got.1 - pitch).abs() < pitch * 0.01, "pitch {got:?} for {set:?}");
+            assert!(
+                (got.1 - pitch).abs() < pitch * 0.01,
+                "pitch {got:?} for {set:?}"
+            );
             // A click would be a jump far steeper than the tone's own slope.
-            assert!(got.2 < 0.4 * 2. * PI * pitch / RATE as f32 * 1.4, "click {got:?} for {set:?}");
+            assert!(
+                got.2 < 0.4 * 2. * PI * pitch / RATE as f32 * 1.4,
+                "click {got:?} for {set:?}"
+            );
             assert!((got.3 - 4.).abs() < 0.15, "clock {got:?} for {set:?}");
         }
 
@@ -411,8 +460,12 @@ mod tests {
         clap[..200].fill(0.8);
         let ring = |amount: f32| {
             effects(1., 1., 0., amount, 0.);
-            let all: Vec<f32> = Effects::new(SamplesBuffer::new(2, RATE as u32, clap.clone())).collect();
-            all[RATE / 2..RATE].iter().map(|x| x.abs()).fold(0., f32::max)
+            let all: Vec<f32> =
+                Effects::new(SamplesBuffer::new(2, RATE as u32, clap.clone())).collect();
+            all[RATE / 2..RATE]
+                .iter()
+                .map(|x| x.abs())
+                .fold(0., f32::max)
         };
         assert_eq!(ring(0.), 0.);
         assert!(ring(0.6) > 0.001 && ring(0.6) < 1.);
@@ -421,11 +474,20 @@ mod tests {
         effects(1., 1., 0., 0., 0.);
         let mut source = Effects::new(SamplesBuffer::new(2, RATE as u32, song.clone()));
         let mut heard: Vec<f32> = source.by_ref().take(RATE).step_by(2).collect();
-        for set in [[1., 0.8, 0., 0.], [1.3, 1., 0., 0.], [1., 1., 0., 0.], [1., 1., 3., 0.], [1., 1., 0., 0.]] {
+        for set in [
+            [1., 0.8, 0., 0.],
+            [1.3, 1., 0., 0.],
+            [1., 1., 0., 0.],
+            [1., 1., 3., 0.],
+            [1., 1., 0., 0.],
+        ] {
             effects(set[0], set[1], set[2], set[3], 0.);
             heard.extend(source.by_ref().take(RATE / 2).step_by(2));
         }
-        let jump = heard.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0., f32::max);
+        let jump = heard
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0., f32::max);
         println!("changing while playing: biggest jump {jump}");
         assert!(jump < 0.06);
         source.try_seek(Duration::from_secs(3)).unwrap();

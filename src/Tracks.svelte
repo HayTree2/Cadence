@@ -2,7 +2,8 @@
  import {tick,type Snippet} from 'svelte';
  import {enter} from './motion';
  import {phone} from './gestures';
- import {Heart, Clock3, Ellipsis, Play, Pause, Music2, Youtube, Square, SquareCheck, GripVertical} from '@lucide/svelte';
+ import {Heart, Clock3, Ellipsis, Play, Pause, Music2, Youtube, Download, Square, SquareCheck, GripVertical} from '@lucide/svelte';
+ import {isDownloaded} from './downloads.svelte';
  import {art, broken, time, one, query, selection, listed, type Track, type Filter} from './library';
  import type {Playback} from './playback.svelte';
  let {player, filter, version, scroll, height, count=$bindable(0), total=$bindable(0), play, like, menu, notify, selecting=false, chosen=new Set<number>(), pick=()=>{}, arranging=false, reorder=()=>{}, start} : {
@@ -82,7 +83,8 @@
    </button>{/if}</span>
    <span role="cell"><button class="trackname" onclick={()=>live?player.toggle():play(n)} title={track.title}>
     <span class="cover">{#if art(track)}<img src={art(track)} alt="" loading="lazy" onerror={()=>broken.add(track.art)}/>{:else}<Music2 size={18}/>{/if}</span>
-    <span class="cut">{track.title}<small>{track.artist}</small></span></button></span>
+    <span class="cut">{track.title}<small>{track.artist}</small></span>
+    {#if track.source==='youtube'&&isDownloaded(track)}<span class="accent" title="Downloaded - plays offline"><Download size={13}/></span>{/if}</button></span>
    <span class="cut album" role="cell" title={track.album}>{track.album}</span>
    <span class="source cut" role="cell" title={track.source==='youtube'?'YouTube':track.source==='sample'?'Bundled local recording':'Local audio file'}>{#if track.source==='youtube'}<Youtube size={16}/>YouTube{:else}Local{/if}</span>
    <span role="cell" class="like"><button class={['icon',{accent:track.liked}]} title={track.liked?'Unlike':'Like song'} onclick={()=>like(track)}><Heart size={16} fill={track.liked?'currentColor':'none'}/></button></span>
@@ -94,5 +96,5 @@
  </div>
 </div>
 {#if ready&&!count}
- <div class="empty"><p>{filter.text||filter.source?'No tracks match.':filter.page==='liked'?'No liked songs yet. Press the heart on a track to keep it here.':filter.page==='queue'?'The queue is empty. Play a track to fill it.':filter.page==='youtube'?'Find songs, albums, artists and playlists. Like a result or add it to a playlist to keep it.':Number(filter.page)?'This playlist is empty. Add songs from the options menu of any track.':'No music yet. Add a folder of songs, or find some on YouTube.'}</p><div>{@render start?.()}</div></div>
+ <div class="empty"><p>{filter.text||filter.source?'No tracks match.':filter.page==='liked'?'No liked songs yet. Press the heart on a track to keep it here.':filter.page==='queue'?'The queue is empty. Play a track to fill it.':filter.page==='youtube'?'Find songs, albums and artists. Like a result or add it to a playlist to keep it.':Number(filter.page)?'This playlist is empty. Add songs from the options menu of any track.':'No music yet. Add a folder of songs or search for music.'}</p><div>{@render start?.()}</div></div>
 {/if}

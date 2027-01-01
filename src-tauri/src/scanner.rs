@@ -258,6 +258,9 @@ mod tests {
         assert!(image::image_dimensions(&path).unwrap().0 <= 180);
         let large = path.replace(".jpg", "-full.jpg");
         let original = image::load_from_memory(include_bytes!("../icons/icon.png")).unwrap();
-        assert_eq!(image::image_dimensions(large).unwrap().0, original.width().min(960));
+        assert_eq!(
+            image::image_dimensions(large).unwrap().0,
+            original.width().min(960)
+        );
     }
 }

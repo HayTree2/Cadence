@@ -80,7 +80,7 @@ fn still_valid(stream: &Stream) -> bool {
     expires_at(&stream.url).is_some_and(|e| e > now_secs() + 120)
 }
 
-fn flight(key: &str) -> Arc<Mutex<()>> {
+pub(crate) fn flight(key: &str) -> Arc<Mutex<()>> {
     FLIGHTS
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
@@ -106,7 +106,9 @@ fn disk_store(file: &Path, key: &str, stream: &Stream) {
         .unwrap_or_default();
     map.retain(|_, s| still_valid(s));
     map.insert(key.to_string(), stream.clone());
-    let Ok(json) = serde_json::to_vec(&map) else { return };
+    let Ok(json) = serde_json::to_vec(&map) else {
+        return;
+    };
     let tmp = file.with_extension("json.tmp");
     if fs::write(&tmp, json).is_ok() {
         let _ = fs::rename(&tmp, file);
@@ -176,8 +178,11 @@ fn resolve_stream(
     Ok(stream)
 }
 
-fn valid_id(id: &str) -> bool {
-    id.len() == 11 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+pub(crate) fn valid_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 #[cfg(not(target_os = "android"))]
@@ -218,7 +223,11 @@ fn asset() -> &'static str {
 /// Local file name for the yt-dlp binary.
 #[cfg(not(target_os = "android"))]
 fn binary(dir: &Path) -> PathBuf {
-    dir.join(if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" })
+    dir.join(if cfg!(windows) {
+        "yt-dlp.exe"
+    } else {
+        "yt-dlp"
+    })
 }
 
 /// Downloads yt-dlp once, and keeps it only if it matches the release checksum.
@@ -330,7 +339,14 @@ pub(crate) fn retrying(dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8
 #[cfg(target_os = "android")]
 pub(crate) fn retrying(_dir: &Path, args: &[&str], target: &str) -> Result<Vec<u8>, String> {
     let mut full: Vec<&str> = args.to_vec();
-    full.extend(["--socket-timeout", "20", "--encoding", "utf-8", "--", target]);
+    full.extend([
+        "--socket-timeout",
+        "20",
+        "--encoding",
+        "utf-8",
+        "--",
+        target,
+    ]);
     crate::ytdl::run(&full)
 }
 
@@ -378,7 +394,12 @@ fn tier(limit: u32) -> (&'static str, &'static str) {
     }
 }
 
-fn resolve_audio(app: &AppHandle, id: &str, fresh: bool, started: Instant) -> Result<Stream, String> {
+fn resolve_audio(
+    app: &AppHandle,
+    id: &str,
+    fresh: bool,
+    started: Instant,
+) -> Result<Stream, String> {
     let (kind, first) = tier(QUALITY.load(Ordering::Relaxed));
     let format = format!("{first}{}", AUDIO[2]);
     let mut args = AUDIO.to_vec();
@@ -407,13 +428,23 @@ const VIDEO: &[&str] = &[
 /// stream URL last, one per line.
 fn parse_stream(raw: &[u8]) -> Result<Stream, String> {
     let text = String::from_utf8_lossy(raw);
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     let at = lines
         .iter()
         .position(|l| l.starts_with("https://") || l.starts_with("http://"))
         .ok_or("yt-dlp returned no media stream")?;
     let fields = &lines[..at];
-    let field = |s: &str| if s == "NA" { String::new() } else { s.to_string() };
+    let field = |s: &str| {
+        if s == "NA" {
+            String::new()
+        } else {
+            s.to_string()
+        }
+    };
     let duration = fields
         .first()
         .and_then(|d| d.parse::<f64>().ok())
@@ -440,7 +471,11 @@ const FAST_CLIENT: [&str; 2] = ["--extractor-args", "youtube:player_client=visio
 
 fn resolve(dir: &Path, id: &str, args: &[&str]) -> Result<Stream, String> {
     let target = format!("https://www.youtube.com/watch?v={id}");
-    let fast: Vec<&str> = FAST_CLIENT.iter().copied().chain(args.iter().copied()).collect();
+    let fast: Vec<&str> = FAST_CLIENT
+        .iter()
+        .copied()
+        .chain(args.iter().copied())
+        .collect();
     match retrying(dir, &fast, &target).and_then(|out| parse_stream(&out)) {
         Ok(stream) => Ok(stream),
         Err(error) => retrying(dir, args, &target)
@@ -479,11 +514,9 @@ pub async fn youtube_audio(
     }
     let fresh = fresh.unwrap_or(false);
     let started = Instant::now();
-    tauri::async_runtime::spawn_blocking(move || {
-        resolve_audio(&app, &id, fresh, started)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || resolve_audio(&app, &id, fresh, started))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -579,7 +612,9 @@ fn download_audio(url: &str, target: &Path) -> Result<(), String> {
 
 /// Evicts the least recently used files beyond AUDIO_CACHE_MAX, never `keep`.
 fn prune_audio(dir: &Path, keep: &str) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     let mut files: Vec<(SystemTime, PathBuf)> = entries
         .filter_map(|e| e.ok())
         .filter(|e| e.path().extension().is_some_and(|x| x == "m4a"))
@@ -600,7 +635,11 @@ fn prune_audio(dir: &Path, keep: &str) {
 /// Downloads the song into the session cache unless it is already there, returning
 /// the cached file's path. One download per song at a time: a prefetch and an
 /// impatient Play tap for the same track must not write the same temp file.
-fn ensure_cached(app: &AppHandle, id: &str, started: Instant) -> Result<PathBuf, String> {
+pub(crate) fn ensure_cached(
+    app: &AppHandle,
+    id: &str,
+    started: Instant,
+) -> Result<PathBuf, String> {
     let gate = flight(&format!("f:{id}"));
     let _waiting = gate.lock().map_err(|e| e.to_string())?;
     let dir = audio_cache_dir(app)?;

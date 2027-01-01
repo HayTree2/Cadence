@@ -541,3 +541,32 @@ dialog .chip,dialog .tonal{background:var(--high)}
 @media(prefers-reduced-motion:reduce){
  *,::before,::after{animation:none!important;transition-property:color,background-color,border-color,opacity!important}
 }
+/* Sidebar text over the wallpaper goes from black, when the bar is see-through, to white as it gets darker.
+   The highlighted rows keep their light text. */
+:root[data-image]:not([data-scheme=light]) aside{--ink:color-mix(in srgb,#fff clamp(0%,calc((var(--side-alpha) - 35%) * 10),100%),#000);--text:var(--ink);--soft:var(--ink);--muted:var(--ink);text-shadow:none}
+:root[data-image]:not([data-scheme=light]) aside :is(button,small,p,span){text-shadow:none}
+:root[data-image]:not([data-scheme=light]) aside .selected{--text:var(--on-tonal);--soft:var(--on-tonal);--muted:var(--on-tonal)}
+:root[data-image]:not([data-scheme=light]) aside .lists button:not(.selected),:root[data-image]:not([data-scheme=light]) aside .lists button:not(.selected) small{color:var(--ink)}
+/* The sidebar, top bar and bottom bar are one sheet with a rounded hole for the page, so nothing
+   overlaps into darker patches or shows a join where they meet. */
+@media(min-width:760px){
+ aside,footer:not(.stage){background:none;backdrop-filter:none}
+ main{box-shadow:none}
+ #app::after{
+  --l:var(--side);--t:var(--bar);--r:var(--gutter);--b:calc(var(--player) + var(--tabs));--c:var(--r-l);
+  --w:calc(100vw - var(--l) - var(--r));--h:calc(100dvh - var(--t) - var(--b));
+  content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:color-mix(in srgb,var(--frame) var(--side-alpha),transparent);backdrop-filter:blur(var(--side-blur));
+  mask-image:linear-gradient(#000,#000),linear-gradient(#000,#000),linear-gradient(#000,#000),
+   radial-gradient(closest-side,#000 calc(100% - 1px),transparent),radial-gradient(closest-side,#000 calc(100% - 1px),transparent),
+   radial-gradient(closest-side,#000 calc(100% - 1px),transparent),radial-gradient(closest-side,#000 calc(100% - 1px),transparent);
+  mask-repeat:no-repeat;mask-composite:subtract,add,add,add,add,add,add;
+  mask-size:100% 100%,calc(var(--w) - 2 * var(--c)) var(--h),var(--w) calc(var(--h) - 2 * var(--c)),
+   calc(2 * var(--c)) calc(2 * var(--c)),calc(2 * var(--c)) calc(2 * var(--c)),calc(2 * var(--c)) calc(2 * var(--c)),calc(2 * var(--c)) calc(2 * var(--c));
+  mask-position:0 0,left calc(var(--l) + var(--c)) top var(--t),left var(--l) top calc(var(--t) + var(--c)),
+   left var(--l) top var(--t),right var(--r) top var(--t),left var(--l) bottom var(--b),right var(--r) bottom var(--b);
+ }
+ #app:has(footer.stage)::after{display:none}
+}
+/* The whole song panel follows the same slider as the bar at its top. */
+:root[data-image] main,:root[data-image][data-scheme=light] main{background:color-mix(in srgb,var(--stage) var(--head-alpha),transparent)}

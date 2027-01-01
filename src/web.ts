@@ -1,6 +1,6 @@
 // Browser-only preview. The desktop build never initializes a second SQLite engine.
 import init from 'sql.js';
-import url from 'sql.js/dist/sql-wasm-browser.wasm?url&inline';
+import url from 'sql.js/dist/sql-wasm-browser.wasm?url';
 import schema from '../src-tauri/src/schema.sql?raw';
 import numbers from '../src-tauri/src/numbers.sql?raw';
 import years from '../src-tauri/src/years.sql?raw';

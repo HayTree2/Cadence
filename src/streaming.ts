@@ -3,6 +3,7 @@
 // refresh token. SoundCloud and Deezer read public profiles; Apple Music and YouTube Music read a
 // shared playlist or album link. Every song then joins Cadence as a YouTube track, so playback
 // keeps its ad-free, cache-backed engine.
+import {ownFiles,songKey} from './owned';
 import {invoke} from '@tauri-apps/api/core';
 import {getSetting,setting} from './library';
 import type {Loaded,Wanted} from './importer';
@@ -27,7 +28,7 @@ function failure(what:string,answer:Answer){
  }catch{}
  return Error(detail?`${what}: ${detail}`:`${what} (${answer.status})`);
 }
-async function getJson<T>(url:string,what:string,headers:Record<string,string>={}):Promise<T>{
+export async function getJson<T>(url:string,what:string,headers:Record<string,string>={}):Promise<T>{
  const answer=await request(url,{headers:{Accept:'application/json','User-Agent':UA,...headers}});
  if(answer.status<200||answer.status>=300)throw failure(what,answer);
  try{return JSON.parse(answer.body) as T}catch{throw Error(`${what} sent an answer Cadence could not read.`)}

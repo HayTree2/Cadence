@@ -216,7 +216,8 @@ fs::path youtube_cached_file(const std::string &id) {
     std::lock_guard waiting(*gate);
     const fs::path folder = local() / "audio";
     fs::create_directories(folder);
-    const fs::path file = folder / (id + "-a.m4a"), part = folder / (id + "-a.part");
+    const std::string name = id + "-a";
+    const fs::path file = folder / (name + ".m4a"), part = folder / (name + ".part");
     std::error_code none;
     if (const auto size = fs::file_size(file, none); none || size == 0) {
         try {

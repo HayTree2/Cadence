@@ -59,7 +59,6 @@
    {#if problem}<small class="warn" role="alert">{problem}</small>{/if}
    {@render slider('darken','Shade','Darkens the background in dark mode.',0,90,'%',!behind||look.scheme==='light')}
    {@render slider('blur','Background blur','Softens the background without blurring text.',0,30,'px',!behind)}
-   {@render slider('pageOpacity','Page opacity','Lets the background through the song list.',20,100,'%',!behind)}
    {#if movable}
     <h3>Song screen</h3>
     <small>Right-click any song and choose Add banner to give it its own video or picture there.</small>
@@ -69,7 +68,7 @@
    <h3>Bars</h3>
    {@render slider('sideOpacity','Side and bottom opacity','Lets the background through both.',20,100,'%')}
    {@render slider('sideBlur','Side and bottom blur','Softens what is behind both.',0,30,'px')}
-   {@render slider('headOpacity','Playlist bar opacity','The bar over a list once you scroll.',20,100,'%')}
+   {@render slider('headOpacity','Song panel opacity','The panel behind your songs, and its top bar.',20,100,'%')}
   {:else if tab==='Custom'}
    <h3>Font</h3>
    <div class="upload">

@@ -120,6 +120,7 @@ class Effects : public Source {
             song.resize(old + want * c);
             const size_t got = inner->read(song.data() + old, want);
             song.resize(old + got * c);
+            if (got < want && inner->buffering()) return false;
             over = got < want;
         }
         return have() >= frames;
@@ -141,8 +142,8 @@ class Effects : public Source {
         if (std::abs(speed - 1) < 1e-4f) {
             // Carries on from where the last overlapped piece stopped, so nothing clicks.
             const size_t from = onward != NONE ? onward : (size_t)due;
+            if (!need(from + 512) && !over) return false;
             onward = NONE;
-            need(from + 512);
             const size_t to = std::min(from + 512, have());
             if (to <= from) return false;
             add(from, to);
@@ -156,6 +157,7 @@ class Effects : public Source {
         const size_t from = (size_t)due;
         if (onward == NONE) onward = from;
         if (!need(std::max(from + reach + piece, onward + lap))) {
+            if (!over) return false;
             // The end: what is left is played as it is.
             const size_t rest = std::min(onward, have());
             onward = NONE;
@@ -267,6 +269,7 @@ public:
         }
         return done;
     }
+    bool buffering() const override { return inner->buffering(); }
     void seek(double seconds) override {
         inner->seek(seconds);
         song.clear();
@@ -355,6 +358,7 @@ public:
         }
         return frames;
     }
+    bool buffering() const override { return inner->buffering(); }
     void seek(double seconds) override {
         inner->seek(seconds);
         seen = changes - 1;

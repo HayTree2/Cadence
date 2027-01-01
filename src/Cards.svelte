@@ -1,9 +1,9 @@
 <script lang="ts">
  import {Disc3,ListMusic,UserRound} from '@lucide/svelte';
  import type {Card,Kind} from './browse';
- let {cards,kind,open}:{cards:Card[],kind:Kind,open:(card:Card)=>void}=$props();
+ let {cards,kind,apple=false,open}:{cards:Card[],kind:Kind,apple?:boolean,open:(card:Card)=>void}=$props();
 </script>
-<div class={['cards',{people:kind==='artists',albums:kind==='albums'}]}>
+<div class={['cards',{people:kind==='artists',albums:kind==='albums'&&!apple}]}>
  {#each cards as card (card.id)}
   <button onclick={()=>open(card)}>
    <span class="art">{#if card.image}<img src={card.image} alt="" loading="lazy" referrerpolicy="no-referrer"/>{:else if kind==='artists'}<UserRound size={40}/>{:else if kind==='albums'}<Disc3 size={40}/>{:else}<ListMusic size={40}/>{/if}</span>

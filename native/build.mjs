@@ -22,7 +22,6 @@ const run = (tool, args) => {
     const done = spawnSync(tool, ['/nologo', '@' + list], {env, cwd: out, stdio: 'inherit', shell: false});
     if (done.status !== 0) stop(`${tool} failed (${done.status ?? done.error})`);
 };
-const opus = join(third, 'opus');
 const include = folder => ['/external:I' + folder];
 const common = ['/c', '/MP', '/O2', '/MT', '/Gy', '/Gw', '/EHsc', '/utf-8', '/std:c++20', '/Zc:__cplusplus', '/DUNICODE', '/D_UNICODE', '/DNDEBUG', '/external:W0', '/DTAGLIB_STATIC', '/D_CRT_SECURE_NO_WARNINGS',
     '/DMA_NO_ENCODING', '/DMA_NO_GENERATION', '/DMA_NO_ENGINE', '/DMA_NO_RESOURCE_MANAGER', '/DMA_NO_NODE_GRAPH', '/DMA_NO_DSOUND', '/DMA_NO_WINMM'];
@@ -36,8 +35,18 @@ if (!existsSync(libraries)) {
     const sources = files(taglib, '.cpp');
     run('cl', [...common, '/w', '/DHAVE_CONFIG_H', ...tagdirs, `/Fo${objects}\\`, ...sources]);
     run('cl', [...common.filter(a => !a.startsWith('/std')), '/w', '/DSQLITE_THREADSAFE=1', '/DSQLITE_DEFAULT_MEMSTATUS=0', '/DSQLITE_OMIT_LOAD_EXTENSION', '/DSQLITE_ENABLE_MATH_FUNCTIONS', `/Fo${objects}\\`, join(third, 'sqlite3.c'), join(third, 'sound.c')]);
-    run('cl', [...common.filter(a => !a.startsWith('/std')), '/w', '/DOPUS_BUILD', '/DUSE_ALLOCA', '/DHAVE_LRINT', '/DHAVE_LRINTF', '/DPACKAGE_VERSION=\\"1.4\\"', ...['include', 'celt', 'silk', 'silk/float', 'src'].flatMap(f => include(join(opus, f))), `/Fo${objects}\\`, ...files(opus, '.c')]);
     run('lib', [`/OUT:${libraries}`, ...files(objects, '.obj')]);
+}
+
+// Keep Opus separate so existing libraries.lib caches remain usable.
+const opus = join(third, 'opus'), opusLib = join(out, 'opus-1.4.lib');
+const opusSources = files(opus, '.c');
+if (!existsSync(opusLib) || [...opusSources, ...files(opus, '.h')].some(f => statSync(f).mtimeMs > statSync(opusLib).mtimeMs)) {
+    const objects = join(out, 'opus');
+    mkdirSync(objects, {recursive: true});
+    run('cl', [...common.filter(a => !a.startsWith('/std')), '/w', '/DOPUS_BUILD', '/DUSE_ALLOCA', '/DHAVE_LRINT', '/DHAVE_LRINTF', '/DPACKAGE_VERSION=\\"1.4\\"',
+        ...['include', 'celt', 'silk', 'silk/float', 'src'].flatMap(f => include(join(opus, f))), `/Fo${objects}\\`, ...opusSources]);
+    run('lib', [`/OUT:${opusLib}`, ...opusSources.map(f => join(objects, f.split(/[\\/]/).pop().replace('.c', '.obj')))]);
 }
 
 // What the program carries inside: the screens, the database's changes and the bridge to the page.
@@ -83,8 +92,8 @@ const objects = join(out, test ? 'test' : 'app'), name = join(out, test ? 'tests
 mkdirSync(objects, {recursive: true});
 const sources = files(join(native, 'src'), '.cpp').filter(f => !test || !f.endsWith('window.cpp'));
 if (test) sources.push(join(native, 'tests/tests.cpp'));
-run('cl', [...common, '/GL', '/W4', '/WX', '/I' + out, '/I' + join(native, 'src'), ...include(third), ...include(join(opus, 'include')), ...tagdirs, `/Fo${objects}\\`, ...sources]);
+run('cl', [...common, '/GL', '/W4', '/WX', '/I' + out, '/I' + join(native, 'src'), ...include(third), ...tagdirs, `/Fo${objects}\\`, ...sources]);
 run('link', [`/OUT:${name}`, `/SUBSYSTEM:${test ? 'CONSOLE' : 'WINDOWS'}`, '/LTCG', '/OPT:REF', '/OPT:ICF', '/WX', '/MANIFEST:NO', ...sources.map(f => join(objects, f.split(/[\\/]/).pop().replace('.cpp', '.obj'))), join(out, 'app.res'), libraries, ...(test ? [] : [join(third, 'webview2/WebView2LoaderStatic.lib')]),
-    '/DELAYLOAD:mfplat.dll', '/DELAYLOAD:mfreadwrite.dll', ...'delayimp mfplat mfreadwrite mfuuid propsys windowscodecs winhttp bcrypt crypt32 shlwapi shell32 ole32 oleaut32 user32 gdi32 advapi32 dwmapi version'.split(' ').map(l => l + '.lib')]);
+    opusLib, '/DELAYLOAD:mfplat.dll', '/DELAYLOAD:mfreadwrite.dll', ...'delayimp mfplat mfreadwrite mfuuid propsys windowscodecs winhttp bcrypt crypt32 shlwapi shell32 ole32 oleaut32 user32 gdi32 advapi32 dwmapi version'.split(' ').map(l => l + '.lib')]);
 console.log(name, statSync(name).size, 'bytes');
 if (test) process.exit(spawnSync(name, {stdio: 'inherit', cwd: root}).status ?? 1);

@@ -1,7 +1,7 @@
 // Plays a song at the bitrate the listener picked: it goes through Opus, at that bitrate, as it plays.
 #include "audio.h"
 #include "miniaudio.h"
-#include <opus.h>
+#include <opus/include/opus.h>
 #include <algorithm>
 
 static std::atomic<int> kbps{364};
@@ -15,10 +15,10 @@ struct Reencoded : Source {
     std::unique_ptr<OpusDecoder, void (*)(OpusDecoder *)> decoder{nullptr, opus_decoder_destroy};
     ma_data_converter converter;
     std::vector<float> input, piece = std::vector<float>(PIECE * 2);
-    size_t waiting = 0, used = 0, from = 0, to = 0;
+    size_t waiting = 0, used = 0, from = 0, to = 0, have = 0;
     /// Frames of the song that went in and have not come out yet, and how many come out before its first.
     size_t owed = 0, early = 0;
-    bool over = false;
+    bool over = false, stalled = false;
     int set = 0;
     size_t *spent;
 
@@ -45,31 +45,42 @@ struct Reencoded : Source {
         opus_decoder_ctl(decoder.get(), OPUS_RESET_STATE);
         opus_encoder_ctl(encoder.get(), OPUS_GET_LOOKAHEAD(&delay));
         ma_data_converter_reset(&converter);
-        waiting = used = from = to = owed = 0;
+        waiting = used = from = to = owed = have = 0;
+        set = 0;
         early = delay;
-        over = false;
+        over = stalled = false;
     }
     bool more() {
-        size_t have = 0;
+        // Keep partial PCM across callbacks. Only drain the codec on real EOF.
         while (have < PIECE && !over) {
             if (used == waiting) {
                 waiting = song->read(input.data(), 1024);
                 used = 0;
+                if (!waiting && song->buffering()) {
+                    stalled = true;
+                    return false;
+                }
                 over = waiting == 0;
             }
             if (over) break;
             ma_uint64 in = waiting - used, made = PIECE - have;
-            ma_data_converter_process_pcm_frames(&converter, input.data() + used * song->channels, &in, piece.data() + have * 2, &made);
+            if (ma_data_converter_process_pcm_frames(&converter, input.data() + used * song->channels, &in, piece.data() + have * 2, &made) != MA_SUCCESS || (!in && !made))
+                throw Fail("Could not convert audio for Opus");
             used += (size_t)in;
             have += (size_t)made;
         }
         owed += have;
         if (!owed) return false;
         std::fill(piece.begin() + have * 2, piece.end(), 0.f);
-        if (const int want = kbps; want != set) opus_encoder_ctl(encoder.get(), OPUS_SET_BITRATE((set = want) * 1000));
+        have = 0;
+        if (const int want = kbps; want != set) {
+            if (opus_encoder_ctl(encoder.get(), OPUS_SET_BITRATE(want * 1000)) != OPUS_OK) throw Fail("Could not set Opus bitrate");
+            set = want;
+        }
         unsigned char packet[1275];
         const int size = opus_encode_float(encoder.get(), piece.data(), PIECE, packet, sizeof packet);
-        if (size < 0 || opus_decode_float(decoder.get(), packet, size, piece.data(), PIECE, 0) != (int)PIECE) return false;
+        if (size < 0 || opus_decode_float(decoder.get(), packet, size, piece.data(), PIECE, 0) != (int)PIECE)
+            throw Fail("Opus could not process the audio");
         if (spent) *spent += size;
         from = std::min<size_t>(early, PIECE);
         early -= from;
@@ -78,6 +89,7 @@ struct Reencoded : Source {
         return true;
     }
     size_t read(float *out, size_t frames) override {
+        stalled = false;
         size_t done = 0;
         while (done < frames) {
             if (from == to && !more()) break;
@@ -88,6 +100,7 @@ struct Reencoded : Source {
         }
         return done;
     }
+    bool buffering() const override { return stalled; }
     void seek(double seconds) override {
         song->seek(seconds);
         clear();

@@ -11,13 +11,17 @@ pub struct Lyrics {
     /// Plain text, or LRC lines with [mm:ss.xx] times.
     text: String,
     online: bool,
+    /// The LRCLIB entry the words came from, for a link to its page.
+    id: Option<u64>,
 }
 
 fn from_file(path: &Path) -> Option<String> {
     let beside = std::fs::read_to_string(path.with_extension("lrc")).ok();
     let tagged = || {
         let file = lofty::read_from_path(path).ok()?;
-        file.tags().iter().find_map(|t| t.get_string(&ItemKey::Lyrics).map(str::to_owned))
+        file.tags()
+            .iter()
+            .find_map(|t| t.get_string(&ItemKey::Lyrics).map(str::to_owned))
     };
     beside.or_else(tagged).filter(|t| !t.trim().is_empty())
 }
@@ -37,8 +41,13 @@ fn get(path: &str, query: &[(&str, &str)]) -> Result<Option<Value>, String> {
     let mut response = request.call().map_err(|e| e.to_string())?;
     match response.status().as_u16() {
         200 => {
-            let text = response.body_mut().read_to_string().map_err(|e| e.to_string())?;
-            serde_json::from_str(&text).map(Some).map_err(|e| e.to_string())
+            let text = response
+                .body_mut()
+                .read_to_string()
+                .map_err(|e| e.to_string())?;
+            serde_json::from_str(&text)
+                .map(Some)
+                .map_err(|e| e.to_string())
         }
         404 => Ok(None),
         other => Err(format!("LRCLIB answered {other}")),
@@ -46,7 +55,10 @@ fn get(path: &str, query: &[(&str, &str)]) -> Result<Option<Value>, String> {
 }
 
 fn words(entry: &Value, field: &str) -> Option<String> {
-    entry[field].as_str().filter(|t| !t.trim().is_empty()).map(str::to_owned)
+    entry[field]
+        .as_str()
+        .filter(|t| !t.trim().is_empty())
+        .map(str::to_owned)
 }
 
 /// Words typed to get past a filter, such as "b!tch": a sign of a poor entry.
@@ -74,8 +86,13 @@ fn ends(text: &str) -> f64 {
 /// Anyone can add to the database, so of those we avoid censored entries and take the one whose
 /// timing most others agree with.
 fn pick(entries: &[Value], length: f64) -> Option<String> {
-    let close = |e: &&Value| length <= 0.0 || (e["duration"].as_f64().unwrap_or(0.0) - length).abs() <= 7.0;
-    let timed: Vec<String> = entries.iter().filter(close).filter_map(|e| words(e, "syncedLyrics")).collect();
+    let close =
+        |e: &&Value| length <= 0.0 || (e["duration"].as_f64().unwrap_or(0.0) - length).abs() <= 7.0;
+    let timed: Vec<String> = entries
+        .iter()
+        .filter(close)
+        .filter_map(|e| words(e, "syncedLyrics"))
+        .collect();
     let mut all: Vec<f64> = timed.iter().map(|t| ends(t)).collect();
     all.sort_by(f64::total_cmp);
     let usual = all.get(all.len() / 2).copied().unwrap_or(0.0);
@@ -85,16 +102,39 @@ fn pick(entries: &[Value], length: f64) -> Option<String> {
         .or_else(|| entries.iter().find_map(|e| words(e, "plainLyrics")))
 }
 
-fn from_web(artist: &str, track: &str, album: &str, length: f64) -> Result<Option<String>, String> {
+fn from_web(artist: &str, track: &str, album: &str, length: f64) -> Result<Option<Lyrics>, String> {
     let found = get("search", &[("artist_name", artist), ("track_name", track)])?;
-    let mut all = found.as_ref().and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut all = found
+        .as_ref()
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     // The exact match joins the comparison; alone it is not always the best one.
     if !album.is_empty() && length > 0.0 {
         let seconds = format!("{}", length.round());
-        let exact = [("artist_name", artist), ("track_name", track), ("album_name", album), ("duration", &seconds)];
+        let exact = [
+            ("artist_name", artist),
+            ("track_name", track),
+            ("album_name", album),
+            ("duration", &seconds),
+        ];
         all.extend(get("get", &exact)?);
     }
-    Ok(pick(&all, length))
+    Ok(pick(&all, length).map(|text| {
+        let id = all
+            .iter()
+            .find(|e| {
+                ["syncedLyrics", "plainLyrics"]
+                    .iter()
+                    .any(|f| e[*f].as_str() == Some(text.as_str()))
+            })
+            .and_then(|e| e["id"].as_u64());
+        Lyrics {
+            text,
+            online: true,
+            id,
+        }
+    }))
 }
 
 #[tauri::command]
@@ -108,12 +148,16 @@ pub async fn lyrics(
 ) -> Result<Option<Lyrics>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(text) = path.as_deref().and_then(|p| from_file(Path::new(p))) {
-            return Ok(Some(Lyrics { text, online: false }));
+            return Ok(Some(Lyrics {
+                text,
+                online: false,
+                id: None,
+            }));
         }
         if !online || artist.is_empty() || track.is_empty() {
             return Ok(None);
         }
-        Ok(from_web(&artist, &track, &album, duration)?.map(|text| Lyrics { text, online: true }))
+        from_web(&artist, &track, &album, duration)
     })
     .await
     .map_err(|e| e.to_string())?

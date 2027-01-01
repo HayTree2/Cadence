@@ -6,8 +6,9 @@
  import {AudioLines,Gauge,SlidersHorizontal,X} from '@lucide/svelte';
  import {invoke} from '@tauri-apps/api/core';
  import {engine} from './library';
- import {mixing,setFade,setEven,equalizer,bands,presets,setGains,effects,effectPresets,setEffects,quality,setQuality,type Effects} from './sound.svelte';
- let {file,youtube,close,fail}:{file:string,youtube:boolean,close:()=>void,fail:(e:unknown)=>void}=$props();
+ import {mixing,setFade,setEven,equalizer,bands,presets,setGains,custom,setCustom,effects,effectPresets,setEffects,quality,setQuality,type Effects} from './sound.svelte';
+ let {file,transcoding,close,fail}:{file:string,transcoding:boolean,close:()=>void,fail:(e:unknown)=>void}=$props();
+ const qualityLabel=engine?'YouTube Opus bitrate':'Highest YouTube bitrate';
  let box:HTMLDialogElement;
  const tabs=[{name:'Effects',icon:AudioLines},{name:'Equalizer',icon:SlidersHorizontal},{name:'Quality',icon:Gauge}];
  let tab=$state('Effects');
@@ -20,15 +21,15 @@
   {key:'reverb',name:'Reverb',min:0,max:100,step:1,say:v=>`${v}%`},
   {key:'bass',name:'Bass boost',min:0,max:12,step:1,say:v=>`${v?'+':''}${v} dB`},
  ];
- // What the file of the song playing now has. The Windows engine plays YouTube's at the bitrate that is set.
+ // What the song playing now really has, read from its file.
  let real=$state<number|null>(null);
  $effect(()=>{
-  if(tab!=='Quality'||!file){real=null;return}
+  real=null;
+  if(tab!=='Quality'||!file)return;
   let stale=false;
   invoke<number|null>('bitrate',{path:file}).then(kbps=>{if(!stale)real=kbps}).catch(()=>{if(!stale)real=null});
   return ()=>{stale=true};
  });
- const ceiling=engine?'YouTube bitrate':'Highest YouTube bitrate';
  const set=(gains:number[])=>setGains(gains).catch(fail);
  // A preset glides every band to its place. A band being dragged follows the hand.
  const shown=new Tween([...equalizer.gains],{easing:quintOut});let byHand=false,gliding=$state(false);
@@ -54,17 +55,18 @@
    </label>
   {/each}
   {:else if tab==='Quality'}
-  <label class="dial"><span><strong>{ceiling}</strong><output>{quality.limit} kbps</output></span>
-   <input type="range" aria-label={ceiling} min="64" max="364" step="4" value={quality.limit} style:--fill={`${(quality.limit-64)/3}%`} oninput={e=>setQuality(e.currentTarget.valueAsNumber).catch(fail)}/>
+  <label class="dial"><span><strong>{qualityLabel}</strong><output>{quality.limit} kbps</output></span>
+   <input type="range" aria-label={qualityLabel} min="64" max="364" step="4" value={quality.limit} style:--fill={`${(quality.limit-64)/3}%`} oninput={e=>setQuality(e.currentTarget.valueAsNumber).catch(fail)}/>
   </label>
   {#if engine}
-   {#if real}<p><strong>This song plays at {youtube?quality.limit:real} kbps.</strong>{#if youtube}{' '}YouTube sent it at {real}.{/if}</p>{/if}
-   <p>Cadence re-encodes YouTube songs to this bitrate while they play. Above what YouTube sent, the sound does not get better.</p>
+   {#if real}<p><strong>Source: {real} kbps</strong></p>{/if}
+   {#if transcoding}<p><strong>Playing through Opus at {quality.limit} kbps.</strong></p>{/if}
+   <p>Changes apply live to cached YouTube streams. Re-encoding above the source bitrate cannot add detail. Local files and offline downloads play at their original quality.</p>
   {:else}
-   {#if real}<p><strong>This song plays at {real} kbps.</strong></p>{/if}
-   <p>Cadence takes the best stream YouTube has within this limit, from the next song on. Most videos stop at about 130 kbps, and no setting can add detail that is not there.</p>
-  {/if}
+  {#if real}<p><strong>This song plays at {real} kbps.</strong></p>{/if}
+  <p>Cadence takes the best stream YouTube has within this limit, from the next song on. Most videos stop at about 130 kbps, and no setting can add detail that is not there.</p>
   <p>Your own files always play at their full bitrate.</p>
+  {/if}
   {#if engine}
    <label class="dial"><span><strong>Blend into the next song</strong><output>{mixing.fade?`${mixing.fade} s`:'Off'}</output></span>
     <input type="range" aria-label="Blend into the next song" min="0" max="12" step="1" value={mixing.fade} style:--fill={`${mixing.fade/12*100}%`} oninput={e=>setFade(e.currentTarget.valueAsNumber).catch(fail)}/>
@@ -76,13 +78,14 @@
    {#each presets as [name,gains] (name)}
     <button type="button" class="chip" aria-pressed={gains.join()===equalizer.gains.join()} onclick={()=>set(gains)}>{name}</button>
    {/each}
+   <button type="button" class="chip" disabled={!custom.gains} title={custom.gains?'Your own setting':'Move a slider to make one'} aria-pressed={custom.gains?.join()===equalizer.gains.join()} onclick={()=>custom.gains&&set(custom.gains)}>Custom</button>
   </div>
   <div class="bands">
    {#each bands as band,i (band)}
     <label><output>{equalizer.gains[i]>0?'+':''}{equalizer.gains[i]}</output>
      <div class="slot"><input type="range" min="-12" max="12" step={gliding?'any':1} aria-label={`${band} hertz`} value={shown.current[i]}
       style={`--fill:${(shown.current[i]+12)/24*100}%`}
-      oninput={e=>{byHand=true;set(equalizer.gains.map((g,n)=>n===i?Math.round(Number(e.currentTarget.value)):g))}}/></div>
+      oninput={e=>{byHand=true;setCustom(equalizer.gains.map((g,n)=>n===i?Math.round(Number(e.currentTarget.value)):g)).catch(fail)}}/></div>
      <span>{band}</span></label>
    {/each}
   </div>
@@ -101,4 +104,8 @@
  /* A normal slider turned on its side: Linux's web view cannot draw a vertical one. */
  .slot{position:relative;width:32px;height:168px}
  .bands input{position:absolute;left:50%;top:50%;width:168px;height:32px;transform:translate(-50%,-50%) rotate(-90deg)}
+ /* Thick bars with a flat handle, set apart from the bar by a small gap on each side. */
+ .bands input::-webkit-slider-runnable-track{height:10px;border-radius:5px}
+ .bands input::-webkit-slider-thumb{width:4px;height:18px;margin-top:-4px;border:0;border-radius:2px;background:var(--lead);box-shadow:4px 0 0 var(--stage),-4px 0 0 var(--stage)}
+ .bands input:active::-webkit-slider-thumb{scale:1 1.15;box-shadow:4px 0 0 var(--stage),-4px 0 0 var(--stage)}
 </style>

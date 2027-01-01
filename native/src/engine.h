@@ -26,6 +26,11 @@ json youtube_browse(const std::string &kind, const std::string &query);
 fs::path youtube_cached_file(const std::string &id);
 void clear_audio_cache();
 
+void download_track(const std::string &media, const std::string &video);
+void delete_download(const std::string &media);
+json downloads_list();
+json download_file(const std::string &media);
+
 json lyrics(const fs::path &file, const std::string &artist, const std::string &track, const std::string &album, double duration, bool online);
 
 bool lastfm_ready();
