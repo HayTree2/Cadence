@@ -108,11 +108,16 @@
     for(let i=0;i<64;i++){const to=(target[i]??0)/255;level[i]+=(to-level[i])*(1-Math.exp(-gap/(to>level[i]?28:still?320:150)))}
     if(!still)phase+=gap/1000*(.35+mean(0,32)*1.5);
     // It smears its own last picture, so the canvas is not cleared for it.
-    if(style==='Neon'){neon.draw(now,gap,level,w,h,playing,still,track.id);return}
+    // Waves stand in while Neon is being got ready, so the screen is never stuck.
+    if(style==='Neon'&&!neon.preparing()){neon.draw(now,gap,level,w,h,playing,still,track.id);return}
    }
    const css=getComputedStyle(section),accent=css.getPropertyValue('--accent'),light=css.getPropertyValue('--on-art');
    ctx.clearRect(0,0,w,h);ctx.globalAlpha=1;ctx.fillStyle=accent;
-   if(!own){waves(h-190);return}
+   if(!own){
+    waves(h-190);
+    if(style==='Neon'){ctx.globalAlpha=.7;ctx.fillStyle=light;ctx.font='14px system-ui';ctx.textAlign='center';ctx.fillText('Getting Neon ready… only needed the first time',w/2,h*.3)}
+    return;
+   }
    bars=smooth(bands,gap);
    if(style==='Cava'){ctx.fillStyle=light;cava();return}
    if(paint.accent!==accent||paint.light!==light)paint={accent,light,colours:[rgb(accent),rgb(light)]};
