@@ -148,7 +148,7 @@ vec4 ground(float kind,vec2 p,float r,float an){
   // Arms of a galaxy winding into the middle.
   float wind=an*(2.+floor(luck[3].x*4.))/6.28318+log(r+.03)*(1.1+luck[3].y*2.)-travel*.35;
   float arm=pow(.5+.5*cos(wind*6.28318+noise(p*6.+t*.2)*2.2),3.);
-  return vec4(hue3(wind*.17+r),arm*.6*smoothstep(.02,.2,r));
+  return vec4(hue3(wind/floor(2.+luck[3].x*4.)+r),arm*.6*smoothstep(.02,.2,r));
  }
  if(kind<3.5){
   // A woven lattice that slides and shears.
@@ -212,7 +212,7 @@ vec4 ground(float kind,vec2 p,float r,float an){
     float along=(at-r)/tail;
     v+=step(0.,along)*(1.-smoothstep(0.,1.,along))*(1.-smoothstep(.08,.32,abs(fract(a)-.5)))*(1.-z);
    }
-   return vec4(mix(hue3(an*.5+t*.05),vec3(1.),.45),v*1.4);
+   return vec4(mix(hue3(an*.31831+t*.05),vec3(1.),.45),v*1.4);
   }
   if(kind<11.5){
    // Squares inside squares, each a little turned.
@@ -343,14 +343,15 @@ void main(){
 
  // Fans of soft colour spreading from the middle.
  if(on[0]>.01){
-  float n=noise(vec2(qa*5.+t*.35,seed))*.7+noise(vec2(qa*13.-t*.5,seed+9.))*.3;
-  light(col,hue3(qa*.5+n*.9+t*.04),smoothstep(.42,.8,n)*smoothstep(.01,.3,r)*(.22+level*.5)*on[0]);
+  vec2 round_=vec2(cos(qa),sin(qa));
+  float n=noise(round_*5.+vec2(t*.35,seed))*.7+noise(round_*13.+vec2(seed+9.,-t*.5))*.3;
+  light(col,hue3(qa*.31831+n*.9+t*.04),smoothstep(.42,.8,n)*smoothstep(.01,.3,r)*(.22+level*.5)*on[0]);
  }
  // Thin bright streaks.
  if(on[1]>.01){
-  float n=noise(vec2(an*38.+seed,floor(t*2.)*.0+t*.9));
+  float n=noise(vec2(cos(an),sin(an))*38.+vec2(seed,t*.9));
   float reach=spectrum(fract(an/6.283+.5));
-  light(col,mix(hue3(an*.48+t*.1),vec3(1.),.35),pow(smoothstep(.55,1.,n),2.)*smoothstep(.05,.16,r)*(1.-smoothstep(.2+reach*.7,.45+reach*.8,r))*(.35+treble)*on[1]);
+  light(col,mix(hue3(an*.31831+t*.1),vec3(1.),.35),pow(smoothstep(.55,1.,n),2.)*smoothstep(.05,.16,r)*(1.-smoothstep(.2+reach*.7,.45+reach*.8,r))*(.35+treble)*on[1]);
  }
  // Rings that ripple outward, their edges split like a rainbow.
  if(on[2]>.01){
@@ -496,7 +497,7 @@ void main(){
   float n=floor(4.+luck[2].w*7.),a=an+t*(luck[3].x-.5)*.9;
   float spike=pow(abs(cos(a*n*.5)),6.);
   float reach=.07+bass*.05+spike*(.09+spectrum(fract(a/6.283*n))*.2);
-  float facet=hash(vec2(floor((a+3.15)*n/3.14159),floor(r*16.-t*2.)+seed));
+  float facet=hash(vec2(mod(floor((a+3.15)*n/3.14159),2.*n),floor(r*16.-t*2.)+seed));
   vec3 face=mix(hue3(facet+t*.04),vec3(1.),smoothstep(.55,1.,facet));
   solid(col,face,(1.-smoothstep(reach-.012,reach,r))*.85*on[15]);
   light(col,vec3(1.),(1.-smoothstep(.002,.009,abs(r-reach)))*.7*on[15]);
@@ -547,7 +548,8 @@ void main(){
  // Walls of a passage going by, so there is always somewhere to fly into or out of.
  {
   vec2 wall=vec2(log(r+.015)*3.2-travel,an*2.228);
-  float panel=noise(wall*vec2(2.1,3.))*.65+noise(wall*vec2(4.7,7.))*.35;
+  vec2 round_=vec2(cos(an),sin(an));
+  float panel=noise(round_*6.68+wall.x*vec2(2.1,1.3))*.65+noise(round_*15.6+wall.x*vec2(-2.9,4.7))*.35;
   float rib=pow(.5+.5*sin(wall.x*5.5+flow.x*4.),10.);
   float edge=smoothstep(.04,.3,r);
   light(col,hue3(wall.x*.23+panel),(smoothstep(.6,.86,panel)*.34+rib*.12*(.5+bass))*edge*layers.y);
@@ -636,13 +638,19 @@ void main(){
 // What is shown: the moving picture given a wet, glassy sheen.
 const SHOW=`precision mediump float;varying vec2 uv;uniform sampler2D last;uniform vec2 px;uniform float gloss,t,kick,wild;
 uniform vec4 tone;   // how much of: negative, dim, bright, one-colour-washed
+uniform vec4 beat;   // bass punch, treble fizz, how far out the shockwave is, how strong
 float lum(vec2 at){return dot(texture2D(last,at).rgb,vec3(.3,.6,.1));}
 void main(){
  vec2 o=uv-.5;float far=length(o);
  float a=.2*sin(far*9.-t*1.7)*far*wild,c0=cos(a),s0=sin(a);
  o=mat2(c0,-s0,s0,c0)*o;
  o*=.95+.04*sin(far*19.-t*3.)*wild-.07*kick*max(0.,.6-far)*wild;
- vec2 at=o+.5;
+ // The bass swells the middle out; a shockwave bends whatever it passes through.
+ o*=1.-.1*beat.x*max(0.,.75-far);
+ float front=far-beat.z*.8;
+ o-=o/(far+.001)*sin(front*40.)*exp(-front*front*90.)*.035*beat.w*max(0.,1.-beat.z);
+ // The treble makes the picture shiver.
+ vec2 at=o+.5+vec2(sin(uv.y*95.+t*23.),cos(uv.x*85.-t*19.))*.0045*beat.y;
  vec2 slope=vec2(lum(uv+vec2(px.x*2.,0.))-lum(uv-vec2(px.x*2.,0.)),lum(uv+vec2(0.,px.y*2.))-lum(uv-vec2(0.,px.y*2.)));
  vec3 c=texture2D(last,at+slope*px*9.*gloss).rgb;
  float shine=pow(clamp(dot(slope,vec2(-.7,.7))*2.4,0.,1.),2.);
@@ -777,13 +785,22 @@ function machine(){
   const p=gl.createProgram()!;
   for(const [type,source] of [[gl.VERTEX_SHADER,VERT],[gl.FRAGMENT_SHADER,frag]] as const){
    const s=gl.createShader(type)!;gl.shaderSource(s,source);gl.compileShader(s);gl.attachShader(p,s);
-   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))console.error('Neon:',gl.getShaderInfoLog(s));
   }
   gl.bindAttribLocation(p,0,'p');gl.linkProgram(p);
   const at=new Map<string,WebGLUniformLocation|null>();
   return {p,u:(name:string)=>{if(!at.has(name))at.set(name,gl.getUniformLocation(p,name));return at.get(name)!}};
  };
  const feed=program(FEED),show=program(SHOW);
+ // Preparing these takes the graphics card several seconds the first time, so it is left to work in the
+ // background and only asked whether it has finished.
+ const later=gl.getExtension('KHR_parallel_shader_compile');
+ let done=false;
+ const ready=()=>{
+  if(done)return true;
+  if(later&&![feed,show].every(x=>gl.getProgramParameter(x.p,later.COMPLETION_STATUS_KHR)))return false;
+  for(const x of [feed,show])if(!gl.getProgramParameter(x.p,gl.LINK_STATUS))console.error('Neon:',gl.getProgramInfoLog(x.p));
+  return done=true;
+ };
  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
  const sheet=()=>{
@@ -804,14 +821,14 @@ function machine(){
    gl.clear(gl.COLOR_BUFFER_BIT);
   }
  };
- return {gl,surface,feed,show,size,
+ return {gl,surface,feed,show,size,ready,
   clear(){for(const s of [front,back]){gl.bindFramebuffer(gl.FRAMEBUFFER,s.frame);gl.clear(gl.COLOR_BUFFER_BIT)}},
-  run(w:number,h:number,set:()=>void,gloss:number,time:number,hit:number,wild:number,tone:number[]){
+  run(w:number,h:number,set:()=>void,gloss:number,time:number,hit:number,wild:number,tone:number[],beat:number[]){
    gl.viewport(0,0,w,h);
    gl.useProgram(feed.p);set();
    gl.bindTexture(gl.TEXTURE_2D,front.texture);gl.bindFramebuffer(gl.FRAMEBUFFER,back.frame);gl.drawArrays(gl.TRIANGLES,0,3);
    [front,back]=[back,front];
-   gl.useProgram(show.p);gl.uniform2f(show.u('px'),1/w,1/h);gl.uniform1f(show.u('gloss'),gloss);gl.uniform1f(show.u('t'),time);gl.uniform1f(show.u('kick'),hit);gl.uniform1f(show.u('wild'),wild);gl.uniform4fv(show.u('tone'),tone);
+   gl.useProgram(show.p);gl.uniform2f(show.u('px'),1/w,1/h);gl.uniform1f(show.u('gloss'),gloss);gl.uniform1f(show.u('t'),time);gl.uniform1f(show.u('kick'),hit);gl.uniform1f(show.u('wild'),wild);gl.uniform4fv(show.u('tone'),tone);gl.uniform4fv(show.u('beat'),beat);
    gl.bindTexture(gl.TEXTURE_2D,front.texture);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.drawArrays(gl.TRIANGLES,0,3);
   },
  };
@@ -825,15 +842,23 @@ export function party(canvas:HTMLCanvasElement,ctx:CanvasRenderingContext2D){
  const way=[1,0,0,0,0];
  let from=kept?.scene??roll(),to=from,seed=kept?.seed??Math.random()*40,shown=kept?.song;
  const bands=new Float32Array(16);
+ // The loudest the low and high ends have been lately, and the punch and fizz they are giving now.
+ let lowTop=.25,highTop=.12,punch=0,fizz=0;
+ // A drop: the low end coming back hard. What the picture does about it is left to chance.
+ let quick=0,slow=0,dropAt=0,lastDrop=-1,boom=0,way1=1,hush=0,ring=2,force=0;
 
  return {
-  get busy(){return glow>0},
+  get busy(){return glow>0||!!card&&!card.ready()},
   /** Forgets the picture, so the next visit starts from black. */
-  stop(){card?.clear();glow=0;now4=peak=kick=0},
+  stop(){card?.clear();glow=0;now4=peak=kick=punch=fizz=quick=slow=boom=hush=force=0;ring=2},
   draw(now:number,gap:number,level:Float32Array,w:number,h:number,playing:boolean,still:boolean,song:string|number){
    if(!tried){tried=true;card=machine()}
    ctx.globalAlpha=1;
    if(!card){ctx.clearRect(0,0,w,h);return}
+   if(!card.ready()){
+    ctx.clearRect(0,0,w,h);ctx.fillStyle='#fff9';ctx.font='14px system-ui';ctx.textAlign='center';
+    ctx.fillText('Getting Neon ready…',w/2,h/2);return;
+   }
    let bass=0,treble=0,all=0;
    for(let i=0;i<8;i++)bass+=level[i]/8;
    for(let i=32;i<64;i++)treble+=level[i]/32;
@@ -845,8 +870,12 @@ export function party(canvas:HTMLCanvasElement,ctx:CanvasRenderingContext2D){
    peak=Math.max(peak*Math.exp(-gap/30000),now4,.35);
    drive+=((playing?Math.min(1,now4/peak):0)-drive)*(1-Math.exp(-gap/900));
    kick*=Math.exp(-gap/190);
-   if(playing&&bass>.14&&bass>usual*1.12+.015&&now-beatAt>180){beatAt=now;kick=Math.min(1,.35+(bass-usual)*3)}
+   if(playing&&bass>.1&&bass>usual*1.07+.01&&now-beatAt>150){beatAt=now;kick=Math.min(1,.5+(bass-usual)*4)}
    usual+=(bass-usual)*(1-Math.exp(-gap/220));
+   // Each end of the range is measured against itself, so a quiet song still moves the picture.
+   lowTop=Math.max(lowTop*Math.exp(-gap/6000),bass,.25);highTop=Math.max(highTop*Math.exp(-gap/6000),treble,.12);
+   punch=Math.max(punch*Math.exp(-gap/110),playing?(bass/lowTop)**2.2:0);
+   fizz=Math.max(fizz*Math.exp(-gap/80),playing?(treble/highTop)**2:0);
    // Snares and voices live in the middle of the range, hats at the top. Each pulls its own lever.
    let mids=0;
    for(let i=8;i<32;i++)mids+=level[i]/24;
@@ -854,6 +883,22 @@ export function party(canvas:HTMLCanvasElement,ctx:CanvasRenderingContext2D){
    if(playing&&mids>.08&&mids>usualMid*1.1+.012)mid=Math.min(1,.4+(mids-usualMid)*4);
    if(playing&&treble>.04&&treble>usualHigh*1.12+.008)high=Math.min(1,.4+(treble-usualHigh)*6);
    usualMid+=(mids-usualMid)*(1-Math.exp(-gap/260));usualHigh+=(treble-usualHigh)*(1-Math.exp(-gap/200));
+   quick+=(bass-quick)*(1-Math.exp(-gap/90));slow+=(bass-slow)*(1-Math.exp(-gap/2600));
+   // At least five seconds apart, so the big moments stay big.
+   if(playing&&!still&&quick>.2&&quick>slow*1.3+.04&&now-dropAt>5000){
+    dropAt=now;
+    const pick=()=>{let n;do n=Math.floor(Math.random()*6);while(n===lastDrop);return lastDrop=n};
+    // One thing, and now and then a second on top of it.
+    for(let i=Math.random()<.35?2:1;i>0;i--){
+     const what=pick();
+     if(what===0||what===1){boom=1;way1=what?-1:1;force=between(.6,1.4)}                     // blows apart, or gets sucked in
+     else if(what===2)hush=1;                                                              // falls quiet and dark
+     else if(what===3){turnAt=now+between(900,2200);heading=[Math.random()<.5?-1:1,(Math.random()<.5?-1:1)*between(1.6,2.8),between(-1,1),between(-1.4,1.4),between(-1.4,1.4)]} // whips round
+     else if(what===4){old=core;core=dream(to.world);melted=0;coreAt=now}                 // the middle becomes something else
+     else{ring=0;force=between(.6,1.4)}                                                     // a shockwave
+    }
+   }
+   boom*=Math.exp(-gap/700);hush*=Math.exp(-gap/1500);ring+=gap/900;
    // The middle turns into something else on a big hit, or when it has been there long enough.
    // It remakes itself on a big hit, or when it has been the same long enough; how long is chance.
    if(playing&&((kick>.6&&now-coreAt>stay*.5)||now-coreAt>stay)){old=core;core=dream(to.world);melted=0;coreAt=now;stay=3500+Math.random()*6500}
@@ -861,7 +906,7 @@ export function party(canvas:HTMLCanvasElement,ctx:CanvasRenderingContext2D){
 
    const pace=still?.2:1;
    if(playing){
-    clock+=gap/1000*(.45+drive*.9+kick*.6)*pace;
+    clock+=gap/1000*(.45+drive*.9+kick*.6+boom*1.6)*(1-hush*.75)*pace;
    }
    // A new song brings a new view. It melts over rather than cutting.
    if(shown!==song){
@@ -885,7 +930,7 @@ export function party(canvas:HTMLCanvasElement,ctx:CanvasRenderingContext2D){
    if(playing){
     roll0+=gap/1000*way[1]*(.25+drive*.55)*move;
     orbit+=gap/1000*(.35+drive*.7+kick*.5)*move;
-    travel+=gap/1000*way[0]*(.7+drive*2.2+kick*2)*move;
+    travel+=gap/1000*way[0]*(.7+drive*2.2+kick*2+boom*5*way1)*(1-hush*.7)*move;
    }
    const blend=(a:number,b:number)=>a+(b-a)*m;
 
@@ -896,8 +941,8 @@ export function party(canvas:HTMLCanvasElement,ctx:CanvasRenderingContext2D){
    const shapes=to.shapes.map((v,i)=>blend(from.shapes[i],v)*(playing?1:0));
    card.run(W,H,()=>{
     const f=(name:string,v:number)=>gl.uniform1f(feed.u(name),v);
-    f('aspect',W/H);f('t',clock);f('dt',step);f('kick',kick);f('bass',bass);f('treble',treble);f('level',all);f('seed',seed);f('still',still?1:0);f('wild',still?0:(.5+drive*.8)*step*blend(from.stir,to.stir));
-    f('zoom',still?1:1+way[0]*(.4+Math.abs(blend(from.zoom,to.zoom)))*(.008+drive*.022+kick*.035)*step);
+    f('aspect',W/H);f('t',clock);f('dt',step);f('kick',kick);f('bass',punch);f('treble',fizz);f('level',all);f('seed',seed);f('still',still?1:0);f('wild',still?0:(.5+drive*.8)*step*blend(from.stir,to.stir));
+    f('zoom',still?1:1+(way[0]*(.4+Math.abs(blend(from.zoom,to.zoom)))*(.008+drive*.022+kick*.035)+boom*way1*force*.06)*step);
     gl.uniform4f(feed.u('cam'),roll0,way[2],Math.sin(clock*.23+seed)*.12*move,Math.cos(clock*.17+seed*2)*.09*move);
     gl.uniform2f(feed.u('glide'),way[3]*.004*step*move,way[4]*.004*step*move);
     f('rollBy',way[1]*.011*step*move);f('travel',travel);
@@ -910,7 +955,7 @@ export function party(canvas:HTMLCanvasElement,ctx:CanvasRenderingContext2D){
     f('swirl',still?0:blend(from.swirl,to.swirl)*(.04+drive*.05)*step);
     f('liquid',still?0:blend(from.liquid,to.liquid)*step);
     f('keep',Math.pow(blend(from.keep,to.keep)*(1-.3*riding-.45*chasing),step)); // short trails, so the flying stays sharp
-    f('chroma',blend(from.chroma,to.chroma)*(1+kick)*.5);
+    f('chroma',blend(from.chroma,to.chroma)*(1+kick+fizz)*.5);
     f('mirror',m<.5?from.mirror:to.mirror);
     for(let i=0;i<3;i++){
      const a=from.colours[i],b=to.colours[i];
@@ -922,7 +967,8 @@ export function party(canvas:HTMLCanvasElement,ctx:CanvasRenderingContext2D){
     gl.uniform1fv(feed.u('band[0]'),bands);
     gl.uniform4fv(feed.u('core'),playing?core:[0,0,0,0]);gl.uniform4fv(feed.u('old'),old);
     f('melt',melted);f('hitMid',mid);f('hitHigh',high);
-   },blend(from.gloss,to.gloss),clock,kick,still?0:.5+drive*.8,playing?toneOf(to.world).map((v,i)=>blend(toneOf(from.world)[i],v)):[0,0,0,0]);
+   },blend(from.gloss,to.gloss),clock,kick,still?0:.5+drive*.8,playing?toneOf(to.world).map((v,i)=>Math.min(1,blend(toneOf(from.world)[i],v)+(i===1?hush*.6:0))):[0,0,0,0],
+    still?[0,0,2,0]:[punch,fizz,ring,force]);
    ctx.drawImage(card.surface,0,0,w,h);
   },
  };
